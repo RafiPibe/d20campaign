@@ -21,6 +21,7 @@
 
 :root {
   color-scheme: dark;
+  --hud: 1; /* Settings → HUD scale */
   --grid-line: rgb(239 233 222 / 0.12);
 }
 
@@ -68,6 +69,11 @@ img {
     opacity: 0;
     transform: translateY(6px);
   }
+}
+
+/* Interface pieces that follow the HUD scale (not the map itself). */
+.hud {
+  zoom: var(--hud);
 }
 
 /* Settings → Reduce effects: no blur, shadows or motion. */

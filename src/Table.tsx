@@ -114,7 +114,7 @@ export function Table({
 
   return (
     <div
-      className="grid h-dvh grid-cols-[48px_1fr] grid-rows-[1fr_auto] overflow-hidden md:grid-cols-[48px_1fr_var(--side)] md:grid-rows-1"
+      className="grid h-dvh grid-cols-[calc(48px*var(--hud))_1fr] grid-rows-[1fr_auto] overflow-hidden md:grid-cols-[calc(48px*var(--hud))_1fr_var(--side)] md:grid-rows-1"
       style={
         {
           "--side": sideCollapsed ? "48px" : `${dragWidth ?? sideWidth}px`,
@@ -122,17 +122,25 @@ export function Table({
       }
     >
       <nav
-        className="flex flex-col items-center gap-1 border-r border-line bg-deep py-2"
+        className="hud flex flex-col items-center gap-1 border-r border-line bg-deep py-2"
         aria-label="Tools"
       >
         <RailButton label="Back to campaigns" onClick={onLeave}>
           <ArrowLeft size={18} strokeWidth={1.5} />
         </RailButton>
         <div className="my-2 h-px w-6 bg-line" />
-        <RailButton label="Select (drag a box to pick several tokens)" active={tool === "select"} onClick={() => setTool("select")}>
+        <RailButton
+          label="Select (drag a box to pick several tokens)"
+          active={tool === "select"}
+          onClick={() => setTool("select")}
+        >
           <MousePointer2 size={18} strokeWidth={1.5} />
         </RailButton>
-        <RailButton label="Pan the map (or hold Space, or drag with the right mouse button)" active={tool === "pan"} onClick={() => setTool("pan")}>
+        <RailButton
+          label="Pan the map (or hold Space, or drag with the right mouse button)"
+          active={tool === "pan"}
+          onClick={() => setTool("pan")}
+        >
           <Hand size={18} strokeWidth={1.5} />
         </RailButton>
         <RailButton
@@ -175,7 +183,7 @@ export function Table({
         <DiceTray message={rolls.current} onDone={rolls.done} />
         {isDm && images?.length === 0 && panel === null && (
           <Button
-            className="absolute top-3 left-3"
+            className="hud absolute top-3 left-3"
             onClick={() => setPanel("map")}
           >
             <ImageUp size={16} strokeWidth={1.5} />
@@ -202,7 +210,7 @@ export function Table({
             />
           </Popover>
         )}
-        <div className="absolute top-3 right-3 flex flex-col overflow-hidden rounded-[10px] border border-line bg-card/90 backdrop-blur-sm">
+        <div className="hud absolute top-3 right-3 flex flex-col overflow-hidden rounded-[10px] border border-line bg-card/90 backdrop-blur-sm">
           <ZoomButton
             label="Zoom in"
             onClick={() => setView((v) => zoomAt(v, 1.25))}
@@ -222,11 +230,15 @@ export function Table({
             <Maximize size={16} strokeWidth={1.5} />
           </ZoomButton>
         </div>
-        <PlayerPills campaignId={campaignId} members={campaign.members} isDm={isDm} />
+        <PlayerPills
+          campaignId={campaignId}
+          members={campaign.members}
+          isDm={isDm}
+        />
       </div>
 
       <aside
-        className={`relative col-span-2 flex min-h-0 flex-col border-t border-line bg-deep md:col-span-1 md:h-auto md:border-t-0 md:border-l ${sideCollapsed ? "h-12" : "h-[45dvh]"}`}
+        className={`hud relative col-span-2 flex min-h-0 flex-col border-t border-line bg-deep md:col-span-1 md:h-auto md:border-t-0 md:border-l ${sideCollapsed ? "h-12" : "h-[45dvh]"}`}
       >
         {!sideCollapsed && (
           <div
@@ -296,7 +308,12 @@ export function Table({
               members={campaign.members}
             />
           )}
-          {side === "settings" && <SettingsPanel campaign={{ id: campaignId, name: campaign.name, isDm }} onDeleted={onLeave} />}
+          {side === "settings" && (
+            <SettingsPanel
+              campaign={{ id: campaignId, name: campaign.name, isDm }}
+              onDeleted={onLeave}
+            />
+          )}
         </div>
       </aside>
     </div>
@@ -444,7 +461,12 @@ function Board({
     grow: number;
   } | null>(null);
   // Selection box while dragging on empty map, in board pixels.
-  const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const [marquee, setMarquee] = useState<{
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+  } | null>(null);
   const space = useRef(false);
   const settings = useSettings();
   // Measure tool: the shape being drawn, and the last one if Fade is set to Linger.
@@ -471,7 +493,8 @@ function Board({
   const isDm = campaign.me.role === "dm";
   const meId = campaign.me.userId;
   const removeToken = useMutation(api.tokens.remove);
-  const canControl = (t: Token) => isDm || t.ownerId === meId || t.controllers.includes(meId);
+  const canControl = (t: Token) =>
+    isDm || t.ownerId === meId || t.controllers.includes(meId);
   const selectedIds = selected?.kind === "tokens" ? selected.ids : [];
 
   // Keys: Backspace/Delete removes the selected tokens, Escape clears the selection,
@@ -479,7 +502,10 @@ function Board({
   useEffect(() => {
     const typing = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
-      return el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
+      return (
+        el.isContentEditable ||
+        ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)
+      );
     };
     const down = (e: KeyboardEvent) => {
       if (typing(e)) return;
@@ -489,8 +515,13 @@ function Board({
         e.preventDefault();
       } else if (e.key === "Escape") {
         setSelected(null);
-      } else if ((e.key === "Delete" || e.key === "Backspace") && selected?.kind === "tokens") {
-        const doomed = (tokens ?? []).filter((t) => selected.ids.includes(t._id) && canControl(t));
+      } else if (
+        (e.key === "Delete" || e.key === "Backspace") &&
+        selected?.kind === "tokens"
+      ) {
+        const doomed = (tokens ?? []).filter(
+          (t) => selected.ids.includes(t._id) && canControl(t),
+        );
         if (!doomed.length) return;
         e.preventDefault();
         for (const t of doomed) void removeToken({ tokenId: t._id });
@@ -561,12 +592,16 @@ function Board({
 
   const toBoard = (clientX: number, clientY: number) => {
     const r = ref.current!.getBoundingClientRect();
-    return { x: (clientX - r.left - view.x) / view.s, y: (clientY - r.top - view.y) / view.s };
+    return {
+      x: (clientX - r.left - view.x) / view.s,
+      y: (clientY - r.top - view.y) / view.s,
+    };
   };
 
   const boardDown = (e: React.PointerEvent) => {
     setCropping(false);
-    const pan = e.button === 1 || e.button === 2 || space.current || tool === "pan";
+    const pan =
+      e.button === 1 || e.button === 2 || space.current || tool === "pan";
     if (pan) return panStart(e);
     if (e.button !== 0) return;
     if (tool === "measure") return measureStart(e);
@@ -591,7 +626,13 @@ function Board({
       const hit = (tokens ?? [])
         .filter((tk) => {
           const sz = (tk.size ?? 1) * CELL;
-          return canControl(tk) && tk.x * CELL < r && tk.x * CELL + sz > l && tk.y * CELL < b && tk.y * CELL + sz > t;
+          return (
+            canControl(tk) &&
+            tk.x * CELL < r &&
+            tk.x * CELL + sz > l &&
+            tk.y * CELL < b &&
+            tk.y * CELL + sz > t
+          );
         })
         .map((tk) => tk._id);
       const ids = [...new Set([...keep, ...hit])];
@@ -602,22 +643,34 @@ function Board({
   };
 
   const measureStart = (e: React.PointerEvent) => {
-    const snap = (cx: number, cy: number) => snapPoint(toBoard(cx, cy), settings.measureSnap, CELL);
+    const snap = (cx: number, cy: number) =>
+      snapPoint(toBoard(cx, cy), settings.measureSnap, CELL);
     const start = snap(e.clientX, e.clientY);
     const { measureShape, measureSnap, coneAngle, coneEnd } = settings;
-    let cur: Measurement = { start, end: start, waypoints: [], opts: { measureShape, measureSnap, coneAngle, coneEnd } };
+    let cur: Measurement = {
+      start,
+      end: start,
+      waypoints: [],
+      opts: { measureShape, measureSnap, coneAngle, coneEnd },
+    };
     setLingering(null);
     setMeasuring(cur);
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
-    const move = (m: PointerEvent) => setMeasuring((cur = { ...cur, end: snap(m.clientX, m.clientY) }));
+    const move = (m: PointerEvent) =>
+      setMeasuring((cur = { ...cur, end: snap(m.clientX, m.clientY) }));
     // Right-click while dragging a line adds a turn (it arrives as mousedown, not pointerdown).
     const turn = (m: MouseEvent) => {
       if (m.button !== 2) return;
       m.preventDefault();
       const last = cur.waypoints[cur.waypoints.length - 1] ?? cur.start;
-      if (settings.measureShape === "line" && (last.x !== cur.end.x || last.y !== cur.end.y))
-        setMeasuring((cur = { ...cur, waypoints: [...cur.waypoints, cur.end] }));
+      if (
+        settings.measureShape === "line" &&
+        (last.x !== cur.end.x || last.y !== cur.end.y)
+      )
+        setMeasuring(
+          (cur = { ...cur, waypoints: [...cur.waypoints, cur.end] }),
+        );
     };
     const noMenu = (m: Event) => m.preventDefault();
     addEventListener("mousedown", turn, true);
@@ -658,26 +711,41 @@ function Board({
     // Shift/Ctrl/Cmd-click adds or removes one token, like a file manager.
     if (e.shiftKey || e.ctrlKey || e.metaKey) {
       if (!canControl(t)) return;
-      const ids = selectedIds.includes(t._id) ? selectedIds.filter((id) => id !== t._id) : [...selectedIds, t._id];
+      const ids = selectedIds.includes(t._id)
+        ? selectedIds.filter((id) => id !== t._id)
+        : [...selectedIds, t._id];
       setSelected(ids.length ? { kind: "tokens", ids } : null);
       return;
     }
     // Dragging a token that's part of a selection moves the whole group.
     const groupIds = selectedIds.includes(t._id) ? selectedIds : [t._id];
-    if (!selectedIds.includes(t._id)) setSelected({ kind: "tokens", ids: [t._id] });
-    const group = (tokens ?? []).filter((x) => groupIds.includes(x._id) && canControl(x));
+    if (!selectedIds.includes(t._id))
+      setSelected({ kind: "tokens", ids: [t._id] });
+    const group = (tokens ?? []).filter(
+      (x) => groupIds.includes(x._id) && canControl(x),
+    );
     if (!group.length) return;
-    setRuler({ tokenId: t._id, start: { x: t.x, y: t.y }, size: t.size ?? 1, waypoints: [] });
+    setRuler({
+      tokenId: t._id,
+      start: { x: t.x, y: t.y },
+      size: t.size ?? 1,
+      waypoints: [],
+    });
     let last = { dx: 0, dy: 0 };
     // A second button pressed while dragging arrives as mousedown, not pointerdown.
     const waypoint = (m: MouseEvent) => {
       if (m.button !== 2) return;
       m.preventDefault();
-      const p = { x: t.x + Math.round(last.dx / CELL), y: t.y + Math.round(last.dy / CELL) };
+      const p = {
+        x: t.x + Math.round(last.dx / CELL),
+        y: t.y + Math.round(last.dy / CELL),
+      };
       setRuler((r) => {
         if (!r) return r;
         const prev = r.waypoints[r.waypoints.length - 1] ?? r.start;
-        return prev.x === p.x && prev.y === p.y ? r : { ...r, waypoints: [...r.waypoints, p] };
+        return prev.x === p.x && prev.y === p.y
+          ? r
+          : { ...r, waypoints: [...r.waypoints, p] };
       });
     };
     const noMenu = (m: Event) => m.preventDefault();
@@ -700,29 +768,53 @@ function Board({
         const sy = Math.round(dy / CELL);
         if (!sx && !sy) return;
         // One write per drop, not per mouse move: keeps the free tier's 1M calls/month far away.
-        if (group.length === 1) void move({ tokenId: t._id, x: t.x + sx, y: t.y + sy });
-        else void moveMany({ moves: group.map((g) => ({ tokenId: g._id, x: g.x + sx, y: g.y + sy })) });
+        if (group.length === 1)
+          void move({ tokenId: t._id, x: t.x + sx, y: t.y + sy });
+        else
+          void moveMany({
+            moves: group.map((g) => ({
+              tokenId: g._id,
+              x: g.x + sx,
+              y: g.y + sy,
+            })),
+          });
       },
     );
   };
 
   // DM only: drag the corner handle, size snaps to whole squares.
-  const rotateToken = useMutation(api.tokens.rotate).withOptimisticUpdate((store, { tokenId, rotation }) => {
-    const list = store.getQuery(api.tokens.list, { campaignId });
-    if (list) store.setQuery(api.tokens.list, { campaignId }, list.map((t) => (t._id === tokenId ? { ...t, rotation } : t)));
-  });
-  const [turn, setTurn] = useState<{ id: Id<"tokens">; deg: number } | null>(null);
+  const rotateToken = useMutation(api.tokens.rotate).withOptimisticUpdate(
+    (store, { tokenId, rotation }) => {
+      const list = store.getQuery(api.tokens.list, { campaignId });
+      if (list)
+        store.setQuery(
+          api.tokens.list,
+          { campaignId },
+          list.map((t) => (t._id === tokenId ? { ...t, rotation } : t)),
+        );
+    },
+  );
+  const [turn, setTurn] = useState<{ id: Id<"tokens">; deg: number } | null>(
+    null,
+  );
   // Rotate handle: the angle follows the pointer around the token's centre; Shift snaps to 15°.
   const tokenRotate = (e: React.PointerEvent, t: Token) => {
-    const r = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
+    const r = (
+      e.currentTarget.parentElement as HTMLElement
+    ).getBoundingClientRect();
     const cx = r.left + r.width / 2;
     const cy = r.top + r.height / 2;
     const a0 = Math.atan2(e.clientY - cy, e.clientX - cx);
     const start = t.rotation ?? 0;
     const deg = (dx: number, dy: number, snap: boolean) => {
-      const a = Math.atan2(e.clientY + dy * view.s - cy, e.clientX + dx * view.s - cx);
+      const a = Math.atan2(
+        e.clientY + dy * view.s - cy,
+        e.clientX + dx * view.s - cx,
+      );
       const d = start + ((a - a0) * 180) / Math.PI;
-      return (((snap ? Math.round(d / 15) * 15 : Math.round(d)) % 360) + 360) % 360;
+      return (
+        (((snap ? Math.round(d / 15) * 15 : Math.round(d)) % 360) + 360) % 360
+      );
     };
     let shift = e.shiftKey;
     const onKey = (k: KeyboardEvent) => (shift = k.shiftKey);
@@ -737,7 +829,8 @@ function Board({
         removeEventListener("keyup", onKey);
         setTurn(null);
         const rotation = deg(dx, dy, shift);
-        if (rotation !== (t.rotation ?? 0)) void rotateToken({ tokenId: t._id, rotation });
+        if (rotation !== (t.rotation ?? 0))
+          void rotateToken({ tokenId: t._id, rotation });
       },
     );
   };
@@ -746,7 +839,8 @@ function Board({
     dragBoard(
       e,
       view.s,
-      (dx, dy) => setDrag({ ids: [t._id], dx: 0, dy: 0, grow: Math.max(dx, dy) }),
+      (dx, dy) =>
+        setDrag({ ids: [t._id], dx: 0, dy: 0, grow: Math.max(dx, dy) }),
       (dx, dy) => {
         setDrag(null);
         const size = Math.min(
@@ -1002,65 +1096,118 @@ function Board({
             </div>
           );
         })}
-        {ruler && drag?.ids.includes(ruler.tokenId) && (() => {
-          const sz = ruler.size * CELL;
-          const center = (c: { x: number; y: number }) => ({ x: c.x * CELL + sz / 2, y: c.y * CELL + sz / 2 });
-          const end = { x: ruler.start.x + Math.round(drag.dx / CELL), y: ruler.start.y + Math.round(drag.dy / CELL) };
-          const cum = cumulativeSquares([ruler.start, ...ruler.waypoints, end]);
-          const live = { x: ruler.start.x * CELL + drag.dx + sz / 2, y: ruler.start.y * CELL + drag.dy + sz / 2 };
-          const total = cum[cum.length - 1];
-          // Arrow ends at the token's edge, so the head isn't hidden under the token.
-          const from = center(ruler.waypoints[ruler.waypoints.length - 1] ?? ruler.start);
-          const len = Math.hypot(live.x - from.x, live.y - from.y);
-          const ux = len ? (live.x - from.x) / len : 0;
-          const uy = len ? (live.y - from.y) / len : 0;
-          const tip = len > sz / 2 ? { x: live.x - (ux * sz) / 2, y: live.y - (uy * sz) / 2 } : live;
-          const head = 16 / view.s; // constant size on screen at any zoom
-          const arrow = [
-            tip,
-            { x: tip.x - ux * head - uy * head * 0.55, y: tip.y - uy * head + ux * head * 0.55 },
-            { x: tip.x - ux * head + uy * head * 0.55, y: tip.y - uy * head - ux * head * 0.55 },
-          ];
-          const line = [...[ruler.start, ...ruler.waypoints].map(center), { x: tip.x - ux * head * 0.6, y: tip.y - uy * head * 0.6 }];
-          return (
-            <div className="pointer-events-none absolute inset-0 z-30">
-              <svg className="absolute inset-0 size-full overflow-visible">
-                <polyline
-                  points={line.map((p) => `${p.x},${p.y}`).join(" ")}
-                  fill="none"
-                  stroke="var(--color-accent)"
-                  strokeWidth={3}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  vectorEffect="non-scaling-stroke"
-                />
-                {/* Tail dot where the move started; the arrowhead marks where it ends. */}
-                <circle cx={line[0].x} cy={line[0].y} r={6 / view.s} fill="var(--color-accent)" />
-                {len > 1 && <polygon points={arrow.map((p) => `${p.x},${p.y}`).join(" ")} fill="var(--color-accent)" />}
-              </svg>
-              {ruler.waypoints.map((w, i) => {
-                const c = center(w);
-                return (
-                  <span
-                    key={i}
-                    className="absolute grid h-6 min-w-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-accent bg-deep px-1 text-[11px] font-medium text-fg tabular-nums"
-                    style={{ left: c.x, top: c.y, scale: 1 / view.s }}
-                  >
-                    {cum[i + 1] * FT_PER_SQ}
+        {ruler &&
+          drag?.ids.includes(ruler.tokenId) &&
+          (() => {
+            const sz = ruler.size * CELL;
+            const center = (c: { x: number; y: number }) => ({
+              x: c.x * CELL + sz / 2,
+              y: c.y * CELL + sz / 2,
+            });
+            const end = {
+              x: ruler.start.x + Math.round(drag.dx / CELL),
+              y: ruler.start.y + Math.round(drag.dy / CELL),
+            };
+            const cum = cumulativeSquares([
+              ruler.start,
+              ...ruler.waypoints,
+              end,
+            ]);
+            const live = {
+              x: ruler.start.x * CELL + drag.dx + sz / 2,
+              y: ruler.start.y * CELL + drag.dy + sz / 2,
+            };
+            const total = cum[cum.length - 1];
+            // Arrow ends at the token's edge, so the head isn't hidden under the token.
+            const from = center(
+              ruler.waypoints[ruler.waypoints.length - 1] ?? ruler.start,
+            );
+            const len = Math.hypot(live.x - from.x, live.y - from.y);
+            const ux = len ? (live.x - from.x) / len : 0;
+            const uy = len ? (live.y - from.y) / len : 0;
+            const tip =
+              len > sz / 2
+                ? { x: live.x - (ux * sz) / 2, y: live.y - (uy * sz) / 2 }
+                : live;
+            const head = 16 / view.s; // constant size on screen at any zoom
+            const arrow = [
+              tip,
+              {
+                x: tip.x - ux * head - uy * head * 0.55,
+                y: tip.y - uy * head + ux * head * 0.55,
+              },
+              {
+                x: tip.x - ux * head + uy * head * 0.55,
+                y: tip.y - uy * head - ux * head * 0.55,
+              },
+            ];
+            const line = [
+              ...[ruler.start, ...ruler.waypoints].map(center),
+              { x: tip.x - ux * head * 0.6, y: tip.y - uy * head * 0.6 },
+            ];
+            return (
+              <div className="pointer-events-none absolute inset-0 z-30">
+                <svg className="absolute inset-0 size-full overflow-visible">
+                  <polyline
+                    points={line.map((p) => `${p.x},${p.y}`).join(" ")}
+                    fill="none"
+                    stroke="var(--color-accent)"
+                    strokeWidth={3}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  {/* Tail dot where the move started; the arrowhead marks where it ends. */}
+                  <circle
+                    cx={line[0].x}
+                    cy={line[0].y}
+                    r={6 / view.s}
+                    fill="var(--color-accent)"
+                  />
+                  {len > 1 && (
+                    <polygon
+                      points={arrow.map((p) => `${p.x},${p.y}`).join(" ")}
+                      fill="var(--color-accent)"
+                    />
+                  )}
+                </svg>
+                {ruler.waypoints.map((w, i) => {
+                  const c = center(w);
+                  return (
+                    <span
+                      key={i}
+                      className="absolute grid h-6 min-w-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-accent bg-deep px-1 text-[11px] font-medium text-fg tabular-nums"
+                      style={{ left: c.x, top: c.y, scale: 1 / view.s }}
+                    >
+                      {cum[i + 1] * FT_PER_SQ}
+                    </span>
+                  );
+                })}
+                <div
+                  className="absolute flex origin-bottom -translate-x-1/2 -translate-y-full flex-col items-center rounded-[8px] border border-line bg-deep/95 px-2 py-1 leading-none"
+                  style={{
+                    left: live.x,
+                    top: live.y - sz / 2 - 6 / view.s,
+                    scale: 1 / view.s,
+                  }}
+                >
+                  <span className="text-[15px] font-semibold tabular-nums">
+                    {total * FT_PER_SQ} ft
                   </span>
-                );
-              })}
-              <div
-                className="absolute flex origin-bottom -translate-x-1/2 -translate-y-full flex-col items-center rounded-[8px] border border-line bg-deep/95 px-2 py-1 leading-none"
-                style={{ left: live.x, top: live.y - sz / 2 - 6 / view.s, scale: 1 / view.s }}
-              >
-                <span className="text-[15px] font-semibold tabular-nums">{total * FT_PER_SQ} ft</span>
-                <span className="mt-0.5 text-[11px] text-fg2 tabular-nums">{total} sq</span>
+                  <span className="mt-0.5 text-[11px] text-fg2 tabular-nums">
+                    {total} sq
+                  </span>
+                </div>
               </div>
-            </div>
-          );
-        })()}
-        {(measuring ?? lingering) && <MeasureOverlay m={(measuring ?? lingering)!} s={view.s} cell={CELL} />}
+            );
+          })()}
+        {(measuring ?? lingering) && (
+          <MeasureOverlay
+            m={(measuring ?? lingering)!}
+            s={view.s}
+            cell={CELL}
+          />
+        )}
         {marquee && (
           <div
             className="pointer-events-none absolute z-30 rounded-[2px]"
@@ -1085,7 +1232,9 @@ function Board({
       )}
       {selectedIds.length > 1 && tokens && (
         <GroupActions
-          tokens={tokens.filter((t) => selectedIds.includes(t._id) && canControl(t))}
+          tokens={tokens.filter(
+            (t) => selectedIds.includes(t._id) && canControl(t),
+          )}
           isDm={isDm}
           onDone={() => setSelected(null)}
         />
@@ -1117,54 +1266,56 @@ function ImageActions({
   const setLocked = useMutation(api.images.setLocked);
   if (!image) return null;
   return (
-    <div
-      className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-[12px] border border-line bg-card/95 p-1 backdrop-blur-sm"
-      onPointerDown={(e) => e.stopPropagation()}
-    >
-      <span className="px-3 text-[13px] text-fg2">
-        {image.locked
-          ? "Locked. Double-click it to select again"
-          : cropping
-            ? "Drag the edges to crop"
-            : "Drag to move, corner to resize"}
-      </span>
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => {
-          setCropping(false);
-          void setLocked({ imageId: image._id, locked: !image.locked });
-        }}
+    <div className="pointer-events-none absolute inset-x-0 top-3 z-40 flex justify-center">
+      <div
+        className="hud pointer-events-auto flex items-center gap-1 rounded-[12px] border border-line bg-card/95 p-1 backdrop-blur-sm"
+        onPointerDown={(e) => e.stopPropagation()}
       >
-        {image.locked ? (
-          <LockOpen size={16} strokeWidth={1.5} />
-        ) : (
-          <Lock size={16} strokeWidth={1.5} />
-        )}
-        {image.locked ? "Unlock" : "Lock"}
-      </Button>
-      {!image.locked && (
+        <span className="px-3 text-[13px] text-fg2">
+          {image.locked
+            ? "Locked. Double-click it to select again"
+            : cropping
+              ? "Drag the edges to crop"
+              : "Drag to move, corner to resize"}
+        </span>
         <Button
           variant="ghost"
           size="sm"
-          aria-pressed={cropping}
-          onClick={() => setCropping(!cropping)}
+          onClick={() => {
+            setCropping(false);
+            void setLocked({ imageId: image._id, locked: !image.locked });
+          }}
         >
-          <CropIcon size={16} strokeWidth={1.5} />
-          {cropping ? "Done cropping" : "Crop"}
+          {image.locked ? (
+            <LockOpen size={16} strokeWidth={1.5} />
+          ) : (
+            <Lock size={16} strokeWidth={1.5} />
+          )}
+          {image.locked ? "Unlock" : "Lock"}
         </Button>
-      )}
-      <Button
-        variant="danger"
-        size="sm"
-        onClick={() => {
-          void remove({ imageId: image._id });
-          onDone();
-        }}
-      >
-        <Trash2 size={16} strokeWidth={1.5} />
-        Delete image
-      </Button>
+        {!image.locked && (
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-pressed={cropping}
+            onClick={() => setCropping(!cropping)}
+          >
+            <CropIcon size={16} strokeWidth={1.5} />
+            {cropping ? "Done cropping" : "Crop"}
+          </Button>
+        )}
+        <Button
+          variant="danger"
+          size="sm"
+          onClick={() => {
+            void remove({ imageId: image._id });
+            onDone();
+          }}
+        >
+          <Trash2 size={16} strokeWidth={1.5} />
+          Delete image
+        </Button>
+      </div>
     </div>
   );
 }
@@ -1178,39 +1329,56 @@ function initials(name: string) {
     .toUpperCase();
 }
 
-function GroupActions({ tokens, isDm, onDone }: { tokens: Token[]; isDm: boolean; onDone: () => void }) {
+function GroupActions({
+  tokens,
+  isDm,
+  onDone,
+}: {
+  tokens: Token[];
+  isDm: boolean;
+  onDone: () => void;
+}) {
   const remove = useMutation(api.tokens.remove);
   const setHidden = useMutation(api.tokens.setHidden);
   const allHidden = tokens.every((t) => t.hidden);
   return (
-    <div
-      className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-[12px] border border-line bg-card/95 p-1 backdrop-blur-sm"
-      onPointerDown={(e) => e.stopPropagation()}
-    >
-      <span className="px-3 text-[13px] font-medium tabular-nums">{tokens.length} tokens selected</span>
-      {isDm && (
+    <div className="pointer-events-none absolute inset-x-0 top-3 z-40 flex justify-center">
+      <div
+        className="hud pointer-events-auto flex items-center gap-1 rounded-[12px] border border-line bg-card/95 p-1 backdrop-blur-sm"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <span className="px-3 text-[13px] font-medium tabular-nums">
+          {tokens.length} tokens selected
+        </span>
+        {isDm && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              for (const t of tokens)
+                void setHidden({ tokenId: t._id, hidden: !allHidden });
+            }}
+          >
+            {allHidden ? (
+              <Eye size={16} strokeWidth={1.5} />
+            ) : (
+              <EyeOff size={16} strokeWidth={1.5} />
+            )}
+            {allHidden ? "Show to players" : "Hide from players"}
+          </Button>
+        )}
         <Button
-          variant="ghost"
+          variant="danger"
           size="sm"
           onClick={() => {
-            for (const t of tokens) void setHidden({ tokenId: t._id, hidden: !allHidden });
+            for (const t of tokens) void remove({ tokenId: t._id });
+            onDone();
           }}
         >
-          {allHidden ? <Eye size={16} strokeWidth={1.5} /> : <EyeOff size={16} strokeWidth={1.5} />}
-          {allHidden ? "Show to players" : "Hide from players"}
+          <Trash2 size={16} strokeWidth={1.5} />
+          Remove all
         </Button>
-      )}
-      <Button
-        variant="danger"
-        size="sm"
-        onClick={() => {
-          for (const t of tokens) void remove({ tokenId: t._id });
-          onDone();
-        }}
-      >
-        <Trash2 size={16} strokeWidth={1.5} />
-        Remove all
-      </Button>
+      </div>
     </div>
   );
 }
@@ -1232,68 +1400,74 @@ function TokenActions({
   if (!token || (!isDm && token.ownerId !== meId)) return null;
   const size = token.size ?? 1;
   return (
-    <div
-      className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-[12px] border border-line bg-card/95 p-1 backdrop-blur-sm"
-      onPointerDown={(e) => e.stopPropagation()}
-    >
-      <span className="px-3 text-[13px] font-medium">{token.name}</span>
-      {isDm && (
-        <div
-          className="flex items-center rounded-[8px] border border-line"
-          role="group"
-          aria-label="Token size"
-        >
-          <button
-            aria-label="Smaller"
-            disabled={size <= 1}
-            onClick={() => void resize({ tokenId: token._id, size: size - 1 })}
-            className="grid size-8 place-items-center text-fg2 transition-colors hover:text-fg disabled:opacity-40"
+    <div className="pointer-events-none absolute inset-x-0 top-3 z-40 flex justify-center">
+      <div
+        className="hud pointer-events-auto flex items-center gap-1 rounded-[12px] border border-line bg-card/95 p-1 backdrop-blur-sm"
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <span className="px-3 text-[13px] font-medium">{token.name}</span>
+        {isDm && (
+          <div
+            className="flex items-center rounded-[8px] border border-line"
+            role="group"
+            aria-label="Token size"
           >
-            <Minus size={14} strokeWidth={1.5} />
-          </button>
-          <span
-            className="w-10 text-center text-[13px] tabular-nums"
-            aria-live="polite"
+            <button
+              aria-label="Smaller"
+              disabled={size <= 1}
+              onClick={() =>
+                void resize({ tokenId: token._id, size: size - 1 })
+              }
+              className="grid size-8 place-items-center text-fg2 transition-colors hover:text-fg disabled:opacity-40"
+            >
+              <Minus size={14} strokeWidth={1.5} />
+            </button>
+            <span
+              className="w-10 text-center text-[13px] tabular-nums"
+              aria-live="polite"
+            >
+              {size}×{size}
+            </span>
+            <button
+              aria-label="Bigger"
+              disabled={size >= 10}
+              onClick={() =>
+                void resize({ tokenId: token._id, size: size + 1 })
+              }
+              className="grid size-8 place-items-center text-fg2 transition-colors hover:text-fg disabled:opacity-40"
+            >
+              <Plus size={14} strokeWidth={1.5} />
+            </button>
+          </div>
+        )}
+        {isDm && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              void setHidden({ tokenId: token._id, hidden: !token.hidden })
+            }
           >
-            {size}×{size}
-          </span>
-          <button
-            aria-label="Bigger"
-            disabled={size >= 10}
-            onClick={() => void resize({ tokenId: token._id, size: size + 1 })}
-            className="grid size-8 place-items-center text-fg2 transition-colors hover:text-fg disabled:opacity-40"
-          >
-            <Plus size={14} strokeWidth={1.5} />
-          </button>
-        </div>
-      )}
-      {isDm && (
+            {token.hidden ? (
+              <Eye size={16} strokeWidth={1.5} />
+            ) : (
+              <EyeOff size={16} strokeWidth={1.5} />
+            )}
+            {token.hidden ? "Show to players" : "Hide from players"}
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="sm"
-          onClick={() =>
-            void setHidden({ tokenId: token._id, hidden: !token.hidden })
-          }
+          onClick={() => {
+            void remove({ tokenId: token._id });
+            onDone();
+          }}
         >
-          {token.hidden ? (
-            <Eye size={16} strokeWidth={1.5} />
-          ) : (
-            <EyeOff size={16} strokeWidth={1.5} />
-          )}
-          {token.hidden ? "Show to players" : "Hide from players"}
+          <Trash2 size={16} strokeWidth={1.5} />
+          Remove
         </Button>
-      )}
-      <Button
-        variant="ghost"
-        size="sm"
-        onClick={() => {
-          void remove({ tokenId: token._id });
-          onDone();
-        }}
-      >
-        <Trash2 size={16} strokeWidth={1.5} />
-        Remove
-      </Button>
+      </div>
     </div>
   );
 }
@@ -1434,7 +1608,7 @@ function Popover({
     return () => removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="absolute top-3 left-3 z-30 w-72 rounded-[14px] border border-line bg-card p-4 shadow-[0_8px_24px_rgba(0,0,0,0.4)] motion-safe:animate-[rise_200ms_var(--ease-out)]">
+    <div className="hud absolute top-3 left-3 z-30 w-72 rounded-[14px] border border-line bg-card p-4 shadow-[0_8px_24px_rgba(0,0,0,0.4)] motion-safe:animate-[rise_200ms_var(--ease-out)]">
       {children}
     </div>
   );
@@ -1479,7 +1653,12 @@ function PlayerPills({
   useEffect(() => {
     if (!open) return;
     const close = (e: Event) => {
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !(e.target as HTMLElement).closest("[data-pill]")) setOpen(null);
+      if (
+        e instanceof KeyboardEvent
+          ? e.key === "Escape"
+          : !(e.target as HTMLElement).closest("[data-pill]")
+      )
+        setOpen(null);
     };
     addEventListener("keydown", close);
     addEventListener("pointerdown", close);
@@ -1490,17 +1669,23 @@ function PlayerPills({
   }, [open]);
 
   return (
-    <ul className="absolute bottom-3 left-3 flex max-w-[calc(100%-24px)] flex-wrap gap-1">
+    <ul className="hud absolute bottom-3 left-3 flex max-w-[calc(100%-24px)] flex-wrap gap-1">
       {members.map((m) => {
         const canKick = isDm && m.role !== "dm";
         const body = (
           <>
-            <span className="size-2 rounded-full" style={{ background: m.color }} />
+            <span
+              className="size-2 rounded-full"
+              style={{ background: m.color }}
+            />
             {m.name}
-            {m.role === "dm" && <span className="text-[12px] text-fg3">DM</span>}
+            {m.role === "dm" && (
+              <span className="text-[12px] text-fg3">DM</span>
+            )}
           </>
         );
-        const pill = "flex h-8 items-center gap-2 rounded-[8px] border border-line bg-card/90 px-3 text-[13px] backdrop-blur-sm";
+        const pill =
+          "flex h-8 items-center gap-2 rounded-[8px] border border-line bg-card/90 px-3 text-[13px] backdrop-blur-sm";
         return (
           <li key={m.userId} className="relative" data-pill>
             {canKick ? (
@@ -1533,7 +1718,9 @@ function PlayerPills({
                   <UserX size={16} strokeWidth={1.5} />
                   Kick {m.name}
                 </Button>
-                {error && <p className="px-2 pb-1 text-[12px] text-neg">{error}</p>}
+                {error && (
+                  <p className="px-2 pb-1 text-[12px] text-neg">{error}</p>
+                )}
               </div>
             )}
           </li>

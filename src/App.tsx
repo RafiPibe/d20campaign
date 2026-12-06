@@ -30,7 +30,8 @@ function useCampaignRoute() {
 
 export default function App() {
   const [campaignId, open] = useCampaignRoute();
-  const { lowFx, theme } = useSettings();
+  const { lowFx, theme, hudScale } = useSettings();
+  useEffect(() => document.documentElement.style.setProperty("--hud", String(hudScale)), [hudScale]);
   useEffect(() => void document.documentElement.classList.toggle("lowfx", lowFx), [lowFx]);
   useEffect(() => void (document.documentElement.dataset.theme = theme), [theme]);
   return (

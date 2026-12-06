@@ -75,6 +75,22 @@ export function SettingsPanel({ campaign, onDeleted }: { campaign: CampaignInfo;
             </span>
           </label>
         ))}
+        <label className="mt-2 flex flex-col gap-2 rounded-[10px] p-2">
+          <span className="flex items-baseline justify-between text-[14px]">
+            HUD scale
+            <span className="text-[13px] text-fg2 tabular-nums">{Math.round(settings.hudScale * 100)}%</span>
+          </span>
+          <input
+            type="range"
+            min={0.75}
+            max={1.5}
+            step={0.05}
+            value={settings.hudScale}
+            onChange={(e) => setSettings({ hudScale: Number(e.target.value) })}
+            className="accent-[var(--color-accent)]"
+          />
+          <span className="text-[12px] text-fg3">Size of the sidebar, tools and panels. The map keeps its own zoom</span>
+        </label>
         <p className="mt-2 px-2 text-[12px] text-fg3">Saved in this browser only</p>
       </section>
 
