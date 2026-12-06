@@ -170,7 +170,7 @@ function SignIn() {
             />
           </Field>
           {error && <p className="text-[13px] text-neg">{error}</p>}
-          <Button type="submit" variant="primary" size="lg" disabled={pending} className="mt-2">
+          <Button type="submit" size="lg" disabled={pending} className="mt-2">
             {flow === "signIn" ? "Sign in" : "Create account"}
           </Button>
         </form>
