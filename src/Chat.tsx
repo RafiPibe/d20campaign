@@ -178,14 +178,22 @@ function RollCard({ roll, label }: { roll: NonNullable<Doc<"messages">["roll"]>;
           {label ? `${label} · ` : ""}
           <span className="tabular-nums">{roll.expr}</span>
         </p>
-        <div className="mt-2 flex flex-wrap items-center gap-1">
-          {roll.dice.map((d, i) =>
-            d.results.map((r, j) => (
-              <DieFace key={`${i}-${j}`} sides={d.sides} value={r} negative={d.sign < 0} />
-            )),
-          )}
+        <div className="mt-2 flex flex-wrap items-center gap-x-1 gap-y-1 text-[15px] text-fg2 tabular-nums">
+          {roll.dice.map((d, i) => (
+            <span key={i} className="flex items-center gap-1">
+              {(i > 0 || d.sign < 0) && <span className="px-0.5">{d.sign < 0 ? "−" : "+"}</span>}
+              <span>(</span>
+              {d.results.map((r, j) => (
+                <span key={j} className="flex items-center gap-1">
+                  {j > 0 && <span className="text-fg3">+</span>}
+                  <DieFace sides={d.sides} value={r} />
+                </span>
+              ))}
+              <span>)</span>
+            </span>
+          ))}
           {roll.modifier !== 0 && (
-            <span className="px-1 text-[13px] text-fg2 tabular-nums">
+            <span className="pl-0.5">
               {roll.modifier > 0 ? "+" : "−"}
               {Math.abs(roll.modifier)}
             </span>
@@ -194,7 +202,7 @@ function RollCard({ roll, label }: { roll: NonNullable<Doc<"messages">["roll"]>;
       </div>
       <div className="text-right">
         <p
-          className={`text-[32px] leading-none font-medium tabular-nums ${crit ? "text-accent" : fumble ? "text-neg" : ""}`}
+          className={`text-[32px] leading-none font-medium tabular-nums ${crit ? "text-pos" : fumble ? "text-neg" : ""}`}
         >
           {roll.total}
         </p>
@@ -204,21 +212,29 @@ function RollCard({ roll, label }: { roll: NonNullable<Doc<"messages">["roll"]>;
   );
 }
 
-// Signature detail: a d20 is a hexagon outline, other dice a rounded square.
-function DieFace({ sides, value, negative }: { sides: number; value: number; negative: boolean }) {
+// d20 line drawing (32×32), used behind every rolled number whatever the die.
+const D20_PATH =
+  "M16 2 28 9v14l-12 7-12-7V9z M16 8l8 14H8z M16 2v6 M4 9l12-1 12 1 M4 9l4 13 M28 9l-4 13 M4 23l4-1 M28 23l-4-1 M16 30l-8-8 M16 30l8-8";
+
+// Signature detail: every rolled number sits on a d20 line drawing; any die's top face glows green, a d20's 1 red.
+function DieFace({ sides, value }: { sides: number; value: number }) {
   const max = value === sides;
-  const min = value === 1;
-  const tone = sides === 20 && max ? "text-accent" : sides === 20 && min ? "text-neg" : "text-fg";
+  const fumble = sides === 20 && value === 1;
+  const nat = max || fumble;
+  const tone = max ? "text-pos" : fumble ? "text-neg" : "text-fg";
   return (
-    <span className={`relative grid size-7 place-items-center text-[12px] font-medium tabular-nums ${tone}`} title={`d${sides}`}>
-      <svg viewBox="0 0 28 28" className="absolute inset-0" aria-hidden>
-        {sides === 20 ? (
-          <path d="M14 1.5 25 7.75v12.5L14 26.5 3 20.25V7.75z" fill="var(--color-raised)" stroke="currentColor" strokeOpacity={max || min ? 0.8 : 0.25} />
-        ) : (
-          <rect x="2.5" y="2.5" width="23" height="23" rx="6" fill="var(--color-raised)" stroke="currentColor" strokeOpacity={0.25} />
-        )}
+    <span className={`relative grid size-9 place-items-center text-[15px] font-semibold tabular-nums ${tone}`} title={`d${sides}`}>
+      <svg viewBox="0 0 32 32" className={`absolute inset-0 ${nat ? "" : "text-accent"}`} aria-hidden>
+        <path
+          d={D20_PATH}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={1}
+          strokeLinejoin="round"
+          strokeOpacity={nat ? 0.9 : 0.45}
+        />
       </svg>
-      <span className="relative">{negative ? `−${value}` : value}</span>
+      <span className="relative [text-shadow:0_0_4px_var(--color-card),0_0_2px_var(--color-card)]">{value}</span>
     </span>
   );
 }
