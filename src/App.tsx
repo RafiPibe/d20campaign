@@ -72,14 +72,18 @@ function SignIn() {
           onSubmit={(e) => {
             e.preventDefault();
             setError(null);
+            // Usernames are shown to everyone at the table, so keep emails out of them.
+            if (flow === "signUp" && username.includes("@"))
+              return setError("Pick a name, not an email. Other players see your username");
             void (flow === "signIn" ? signIn : signUp)({ username, password }).then((r) => {
               if (r.status !== "complete") setError(authError(r.userError));
             });
           }}
         >
-          <Field label="Username">
+          <Field label={flow === "signUp" ? "Username, shown to other players" : "Username"}>
             <input
               autoComplete="username"
+              placeholder={flow === "signUp" ? "e.g. pibe" : undefined}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               required
