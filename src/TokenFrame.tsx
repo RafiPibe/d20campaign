@@ -46,22 +46,6 @@ const BY_ID: Record<TokenFrame, FrameStyle> = {
   bronze: TOKEN_FRAMES[2],
 };
 
-// Coordinates on a 100x100 ring centered at (50, 50) with bevel radius ~45.75.
-const CARDINAL_DIAMONDS = [
-  "50,1.6 52.8,4.4 50,7.2 47.2,4.4",
-  "98.4,50 95.6,52.8 92.8,50 95.6,47.2",
-  "50,98.4 47.2,95.6 50,92.8 52.8,95.6",
-  "1.6,50 4.4,47.2 7.2,50 4.4,52.8",
-];
-
-const BRONZE_RIVETS = Array.from({ length: 8 }, (_, i) => {
-  const a = (i * Math.PI) / 4;
-  return {
-    cx: +(50 + Math.cos(a) * 45.75).toFixed(2),
-    cy: +(50 + Math.sin(a) * 45.75).toFixed(2),
-  };
-});
-
 /**
  * Circular character/map token disc with an optional Gold, Silver, or Bronze metallic frame.
  */
@@ -124,7 +108,7 @@ export function TokenDisc({
 
   return (
     <div
-      className={`relative rounded-full p-[8.5%] shadow-[0_2px_8px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.45)] ${selClass} ${className}`}
+      className={`relative rounded-full shadow-[0_2px_8px_rgba(0,0,0,0.55),inset_0_1px_1px_rgba(255,255,255,0.45)] ${selClass} ${className}`}
       style={{
         ...sizedStyle,
         background: meta.rim,
@@ -132,7 +116,8 @@ export function TokenDisc({
       }}
     >
       <div
-        className="relative grid size-full place-items-center overflow-hidden rounded-full font-semibold ring-1 ring-black/60"
+        // Inset, not padding: % padding is measured against the parent's width, which broke small discs in lists.
+        className="absolute inset-[8.5%] grid place-items-center overflow-hidden rounded-full font-semibold ring-1 ring-black/60"
         style={{
           background: meta.innerBg,
           color: meta.text,
@@ -173,75 +158,36 @@ export function TokenDisc({
             strokeOpacity="0.45"
             strokeWidth="0.9"
           />
-          {frame === "gold" && (
-            <>
-              <circle
-                cx="50"
-                cy="50"
-                r="47.2"
-                fill="none"
-                stroke={meta.accent}
-                strokeOpacity="0.5"
-                strokeWidth="0.7"
-              />
-              {CARDINAL_DIAMONDS.map((pts, i) => (
-                <polygon
-                  key={i}
-                  points={pts}
-                  fill={meta.accent}
-                  fillOpacity="0.9"
-                  stroke="rgb(0 0 0 / 0.55)"
-                  strokeWidth="0.6"
-                />
-              ))}
-            </>
-          )}
-          {frame === "silver" && (
-            <>
-              <circle
-                cx="50"
-                cy="50"
-                r="47.6"
-                fill="none"
-                stroke={meta.accent}
-                strokeOpacity="0.55"
-                strokeWidth="0.8"
-              />
-              <line
-                x1="50"
-                y1="1.5"
-                x2="50"
-                y2="7.5"
-                stroke={meta.accent}
-                strokeOpacity="0.8"
-                strokeWidth="1.4"
-                strokeLinecap="round"
-              />
-              <line
-                x1="50"
-                y1="92.5"
-                x2="50"
-                y2="98.5"
-                stroke={meta.accent}
-                strokeOpacity="0.8"
-                strokeWidth="1.4"
-                strokeLinecap="round"
-              />
-            </>
-          )}
-          {frame === "bronze" &&
-            BRONZE_RIVETS.map((r, i) => (
-              <circle
-                key={i}
-                cx={r.cx}
-                cy={r.cy}
-                r="1.45"
-                fill={meta.accent}
-                fillOpacity="0.85"
-                stroke="rgb(0 0 0 / 0.6)"
-                strokeWidth="0.6"
-              />
-            ))}
+          {/* Every frame gets the same plain silver-style detailing: rings plus top/bottom marks. */}
+          <circle
+            cx="50"
+            cy="50"
+            r="47.6"
+            fill="none"
+            stroke={meta.accent}
+            strokeOpacity="0.55"
+            strokeWidth="0.8"
+          />
+          <line
+            x1="50"
+            y1="1.5"
+            x2="50"
+            y2="7.5"
+            stroke={meta.accent}
+            strokeOpacity="0.8"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+          />
+          <line
+            x1="50"
+            y1="92.5"
+            x2="50"
+            y2="98.5"
+            stroke={meta.accent}
+            strokeOpacity="0.8"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+          />
         </svg>
       )}
     </div>
