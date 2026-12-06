@@ -32,3 +32,16 @@ export function drawPath(kind: DrawKind, p: number[]): string {
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
   return `M ${n(cx - rx)} ${n(cy)} A ${n(rx)} ${n(ry)} 0 1 0 ${n(cx + rx)} ${n(cy)} A ${n(rx)} ${n(ry)} 0 1 0 ${n(cx - rx)} ${n(cy)} Z`;
 }
+
+// Box around a drawing including its stroke, for box-selecting.
+export function bounds(p: number[], width: number) {
+  let [l, t, r, b] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < p.length; i += 2) {
+    l = Math.min(l, p[i]);
+    r = Math.max(r, p[i]);
+    t = Math.min(t, p[i + 1]);
+    b = Math.max(b, p[i + 1]);
+  }
+  const h = width / 2;
+  return { l: l - h, t: t - h, r: r + h, b: b + h };
+}

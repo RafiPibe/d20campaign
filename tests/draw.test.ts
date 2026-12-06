@@ -13,3 +13,9 @@ test("paths for each kind", () => {
   assert.equal(drawPath("free", [1, 2, 3, 4]), "M 1 2 L 3 4");
   assert.match(drawPath("ellipse", [0, 0, 20, 10]), /^M 0 5 A 10 5 0 1 0 20 5 A 10 5 0 1 0 0 5 Z$/);
 });
+
+import { bounds } from "../src/draw.ts";
+
+test("bounds cover every point plus half the stroke", () => {
+  assert.deepEqual(bounds([10, 20, 50, 5, 30, 40], 4), { l: 8, t: 3, r: 52, b: 42 });
+});

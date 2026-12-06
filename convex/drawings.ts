@@ -73,3 +73,20 @@ export const clear = mutation({
     for (const d of all) if (me.role === "dm" || d.userId === me.userId) await ctx.db.delete("drawings", d._id);
   },
 });
+
+// Move several drawings by the same offset (group drags). DM moves any, players their own.
+export const move = mutation({
+  args: { drawingIds: v.array(v.id("drawings")), dx: v.number(), dy: v.number() },
+  handler: async (ctx, { drawingIds, dx, dy }) => {
+    if (drawingIds.length > 200) throw new ConvexError("Move at most 200 drawings at once");
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) throw new ConvexError("Bad offset");
+    for (const id of drawingIds) {
+      const d = await ctx.db.get("drawings", id);
+      if (!d) continue;
+      const me = await requireMember(ctx, d.campaignId);
+      if (me.role !== "dm" && d.userId !== me.userId) throw new ConvexError("You can only move your own drawings");
+      const points = d.points.map((n, i) => Math.round((n + (i % 2 ? dy : dx)) * 10) / 10);
+      await ctx.db.patch("drawings", id, { points });
+    }
+  },
+});

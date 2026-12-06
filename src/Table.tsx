@@ -42,7 +42,7 @@ import { cumulativeSquares, FT_PER_SQ } from "./measure";
 import { MeasureOverlay, MeasurePanel, type Measurement } from "./MeasureTool";
 import { snapPoint } from "./shapes";
 import { DrawPanel } from "./DrawTool";
-import { drawPath, thin, type DrawKind } from "./draw";
+import { bounds, drawPath, thin, type DrawKind } from "./draw";
 
 const CELL = 70; // px per grid square at zoom 1
 
@@ -396,9 +396,8 @@ type Token = Doc<"tokens"> & {
 };
 type Tool = "select" | "pan" | "measure" | "draw";
 type Selection =
-  | { kind: "tokens"; ids: Id<"tokens">[] }
+  | { kind: "tokens"; ids: Id<"tokens">[]; drawings?: Id<"drawings">[] }
   | { kind: "image"; id: Id<"images"> }
-  | { kind: "drawing"; id: Id<"drawings"> }
   | null;
 
 function Board({
@@ -478,6 +477,7 @@ function Board({
     dx: number;
     dy: number;
     grow: number;
+    snap?: boolean; // drawings jump in whole squares when they move with tokens
   } | null>(null);
   // Selection box while dragging on empty map, in board pixels.
   const [marquee, setMarquee] = useState<{
@@ -493,6 +493,15 @@ function Board({
   const drawings = useQuery(api.drawings.list, { campaignId });
   const addDrawing = useMutation(api.drawings.add);
   const removeDrawing = useMutation(api.drawings.remove);
+  const moveDrawings = useMutation(api.drawings.move).withOptimisticUpdate((store, { drawingIds, dx, dy }) => {
+    const list = store.getQuery(api.drawings.list, { campaignId });
+    if (list)
+      store.setQuery(
+        api.drawings.list,
+        { campaignId },
+        list.map((d) => (drawingIds.includes(d._id) ? { ...d, points: d.points.map((n, i) => n + (i % 2 ? dy : dx)) } : d)),
+      );
+  });
   // The stroke being drawn right now (only on this screen until the pen lifts).
   const [ink, setInk] = useState<{ kind: DrawKind; points: number[] } | null>(null);
   const [lingering, setLingering] = useState<Measurement | null>(null);
@@ -520,6 +529,11 @@ function Board({
   const canControl = (t: Token) =>
     isDm || t.ownerId === meId || t.controllers.includes(meId);
   const selectedIds = selected?.kind === "tokens" ? selected.ids : [];
+  const selectedDrawings = selected?.kind === "tokens" ? (selected.drawings ?? []) : [];
+  const canDeleteDrawing = (d: { userId: Id<"users"> }) => isDm || d.userId === meId;
+  // One selection holds tokens and drawings together.
+  const select = (ids: Id<"tokens">[], drawingIds: Id<"drawings">[]) =>
+    setSelected(ids.length || drawingIds.length ? { kind: "tokens", ids, drawings: drawingIds } : null);
 
   // Keys: Backspace/Delete removes the selected tokens, Escape clears the selection,
   // holding Space turns a drag into panning. Ignored while typing.
@@ -539,10 +553,6 @@ function Board({
         e.preventDefault();
       } else if (e.key === "Escape") {
         setSelected(null);
-      } else if ((e.key === "Delete" || e.key === "Backspace") && selected?.kind === "drawing") {
-        e.preventDefault();
-        void removeDrawing({ drawingId: selected.id });
-        setSelected(null);
       } else if (
         (e.key === "Delete" || e.key === "Backspace") &&
         selected?.kind === "tokens"
@@ -550,9 +560,11 @@ function Board({
         const doomed = (tokens ?? []).filter(
           (t) => selected.ids.includes(t._id) && canControl(t),
         );
-        if (!doomed.length) return;
+        const scribbles = selected.drawings ?? [];
+        if (!doomed.length && !scribbles.length) return;
         e.preventDefault();
         for (const t of doomed) void removeToken({ tokenId: t._id });
+        for (const id of scribbles) void removeDrawing({ drawingId: id });
         setSelected(null);
       }
     };
@@ -635,8 +647,10 @@ function Board({
     if (tool === "measure") return measureStart(e);
     if (tool === "draw") return drawStart(e);
     // Windows-style selection box: tokens it touches get selected; Shift adds to the selection.
-    const keep = e.shiftKey || e.ctrlKey || e.metaKey ? selectedIds : [];
-    if (!keep.length) setSelected(null);
+    const adding = e.shiftKey || e.ctrlKey || e.metaKey;
+    const keep = adding ? selectedIds : [];
+    const keepDrawings = adding ? selectedDrawings : [];
+    if (!adding) setSelected(null);
     const a = toBoard(e.clientX, e.clientY);
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
@@ -664,8 +678,13 @@ function Board({
           );
         })
         .map((tk) => tk._id);
-      const ids = [...new Set([...keep, ...hit])];
-      setSelected(ids.length ? { kind: "tokens", ids } : null);
+      const hitDrawings = (drawings ?? [])
+        .filter((d) => {
+          const bx = bounds(d.points, d.width);
+          return canDeleteDrawing(d) && bx.l < r && bx.r > l && bx.t < b && bx.b > t;
+        })
+        .map((d) => d._id);
+      select([...new Set([...keep, ...hit])], [...new Set([...keepDrawings, ...hitDrawings])]);
     };
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", end);
@@ -766,6 +785,35 @@ function Board({
     el.addEventListener("pointerup", onUp);
   };
 
+  // Pressing a drawing selects it (Shift toggles); dragging moves everything selected with it.
+  const drawingDown = (e: React.PointerEvent, id: Id<"drawings">) => {
+    if (e.button !== 0 || space.current) return;
+    e.stopPropagation();
+    if (e.shiftKey || e.ctrlKey || e.metaKey) {
+      select(selectedIds, selectedDrawings.includes(id) ? selectedDrawings.filter((x) => x !== id) : [...selectedDrawings, id]);
+      return;
+    }
+    const inSelection = selectedDrawings.includes(id);
+    const groupDrawings = inSelection ? selectedDrawings : [id];
+    const group = inSelection ? (tokens ?? []).filter((x) => selectedIds.includes(x._id) && canControl(x)) : [];
+    if (!inSelection) select([], [id]);
+    const snap = group.length > 0; // keep drawings lined up with the tokens they move with
+    dragBoard(
+      e,
+      view.s,
+      (dx, dy) => setDrag({ ids: [...group.map((g) => g._id), ...groupDrawings], dx, dy, grow: 0, snap }),
+      (dx, dy) => {
+        setDrag(null);
+        const sx = Math.round(dx / CELL);
+        const sy = Math.round(dy / CELL);
+        const [ox, oy] = snap ? [sx * CELL, sy * CELL] : [dx, dy];
+        if (!ox && !oy) return;
+        void moveDrawings({ drawingIds: groupDrawings, dx: ox, dy: oy });
+        if (group.length) void moveMany({ moves: group.map((g) => ({ tokenId: g._id, x: g.x + sx, y: g.y + sy })) });
+      },
+    );
+  };
+
   const tokenDown = (e: React.PointerEvent, t: Token) => {
     if (e.button !== 0 || space.current || tool !== "select") return; // let the board pan or measure
     e.stopPropagation();
@@ -775,13 +823,14 @@ function Board({
       const ids = selectedIds.includes(t._id)
         ? selectedIds.filter((id) => id !== t._id)
         : [...selectedIds, t._id];
-      setSelected(ids.length ? { kind: "tokens", ids } : null);
+      select(ids, selectedDrawings);
       return;
     }
     // Dragging a token that's part of a selection moves the whole group.
-    const groupIds = selectedIds.includes(t._id) ? selectedIds : [t._id];
-    if (!selectedIds.includes(t._id))
-      setSelected({ kind: "tokens", ids: [t._id] });
+    const inSelection = selectedIds.includes(t._id);
+    const groupIds = inSelection ? selectedIds : [t._id];
+    const groupDrawings = inSelection ? selectedDrawings : [];
+    if (!inSelection) select([t._id], []);
     const group = (tokens ?? []).filter(
       (x) => groupIds.includes(x._id) && canControl(x),
     );
@@ -817,7 +866,7 @@ function Board({
       view.s,
       (dx, dy) => {
         last = { dx, dy };
-        setDrag({ ids: group.map((g) => g._id), dx, dy, grow: 0 });
+        setDrag({ ids: [...group.map((g) => g._id), ...groupDrawings], dx, dy, grow: 0, snap: true });
       },
       (dx, dy) => {
         removeEventListener("mousedown", waypoint, true);
@@ -828,6 +877,7 @@ function Board({
         const sx = Math.round(dx / CELL);
         const sy = Math.round(dy / CELL);
         if (!sx && !sy) return;
+        if (groupDrawings.length) void moveDrawings({ drawingIds: groupDrawings, dx: sx * CELL, dy: sy * CELL });
         // One write per drop, not per mouse move: keeps the free tier's 1M calls/month far away.
         if (group.length === 1)
           void move({ tokenId: t._id, x: t.x + sx, y: t.y + sy });
@@ -1098,10 +1148,16 @@ function Board({
         <svg className="pointer-events-none absolute inset-0 size-full overflow-visible">
           {drawings?.map((d) => {
             const path = drawPath(d.kind, d.points);
-            const mineToDelete = isDm || d.userId === meId;
-            const isSel = selected?.kind === "drawing" && selected.id === d._id;
+            const mineToDelete = canDeleteDrawing(d);
+            const isSel = selectedDrawings.includes(d._id);
+            const moving = drag?.ids.includes(d._id) ? drag : null;
+            const off = moving
+              ? moving.snap
+                ? [Math.round(moving.dx / CELL) * CELL, Math.round(moving.dy / CELL) * CELL]
+                : [moving.dx, moving.dy]
+              : null;
             return (
-              <g key={d._id}>
+              <g key={d._id} transform={off ? `translate(${off[0]} ${off[1]})` : undefined}>
                 {isSel && (
                   <path d={path} fill="none" stroke="#3b82f6" strokeOpacity={0.6} strokeWidth={d.width + 8 / view.s} strokeLinecap="round" strokeLinejoin="round" />
                 )}
@@ -1114,11 +1170,7 @@ function Board({
                     strokeWidth={Math.max(d.width, 14 / view.s)}
                     className="pointer-events-auto cursor-pointer"
                     style={{ pointerEvents: d.fill ? "visiblePainted" : "stroke" }}
-                    onPointerDown={(e) => {
-                      if (e.button !== 0 || space.current) return;
-                      e.stopPropagation();
-                      setSelected({ kind: "drawing", id: d._id });
-                    }}
+                    onPointerDown={(e) => drawingDown(e, d._id)}
                   />
                 )}
               </g>
@@ -1324,7 +1376,7 @@ function Board({
           />
         )}
       </div>
-      {selectedIds.length === 1 && tokens && (
+      {selectedIds.length === 1 && !selectedDrawings.length && tokens && (
         <TokenActions
           token={tokens.find((t) => t._id === selectedIds[0])}
           isDm={isDm}
@@ -1332,16 +1384,17 @@ function Board({
           onDone={() => setSelected(null)}
         />
       )}
-      {selectedIds.length > 1 && tokens && (
+      {selectedIds.length + selectedDrawings.length > 1 && tokens && (
         <GroupActions
           tokens={tokens.filter(
             (t) => selectedIds.includes(t._id) && canControl(t),
           )}
+          drawingIds={selectedDrawings}
           isDm={isDm}
           onDone={() => setSelected(null)}
         />
       )}
-      {selected?.kind === "drawing" && (
+      {selectedDrawings.length === 1 && !selectedIds.length && (
         <div className="pointer-events-none absolute inset-x-0 top-3 z-40 flex justify-center">
           <div
             className="hud pointer-events-auto flex items-center gap-1 rounded-[12px] border border-line bg-card/95 p-1 backdrop-blur-sm"
@@ -1349,13 +1402,13 @@ function Board({
           >
             <span className="px-3 text-[13px] text-fg2">
               Drawing by{" "}
-              {campaign.members.find((m) => m.userId === drawings?.find((d) => d._id === selected.id)?.userId)?.name ?? "someone"}
+              {campaign.members.find((m) => m.userId === drawings?.find((d) => d._id === selectedDrawings[0])?.userId)?.name ?? "someone"}
             </span>
             <Button
               variant="danger"
               size="sm"
               onClick={() => {
-                void removeDrawing({ drawingId: selected.id });
+                void removeDrawing({ drawingId: selectedDrawings[0] });
                 setSelected(null);
               }}
             >
@@ -1457,14 +1510,18 @@ function initials(name: string) {
 
 function GroupActions({
   tokens,
+  drawingIds,
   isDm,
   onDone,
 }: {
   tokens: Token[];
+  drawingIds: Id<"drawings">[];
   isDm: boolean;
   onDone: () => void;
 }) {
   const remove = useMutation(api.tokens.remove);
+  const removeDrawing = useMutation(api.drawings.remove);
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const setHidden = useMutation(api.tokens.setHidden);
   const allHidden = tokens.every((t) => t.hidden);
   return (
@@ -1474,9 +1531,12 @@ function GroupActions({
         onPointerDown={(e) => e.stopPropagation()}
       >
         <span className="px-3 text-[13px] font-medium tabular-nums">
-          {tokens.length} tokens selected
+          {[tokens.length && plural(tokens.length, "token"), drawingIds.length && plural(drawingIds.length, "drawing")]
+            .filter(Boolean)
+            .join(" · ")}{" "}
+          selected
         </span>
-        {isDm && (
+        {isDm && tokens.length > 0 && (
           <Button
             variant="ghost"
             size="sm"
@@ -1498,6 +1558,7 @@ function GroupActions({
           size="sm"
           onClick={() => {
             for (const t of tokens) void remove({ tokenId: t._id });
+            for (const id of drawingIds) void removeDrawing({ drawingId: id });
             onDone();
           }}
         >
