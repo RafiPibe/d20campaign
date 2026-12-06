@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+/* Warm dark ramp: a game table at night. One accent, candle amber. */
+@theme static {
+  --color-deep: #12110f;
+  --color-page: #161513;
+  --color-card: #1c1a18;
+  --color-raised: #262421;
+  --color-line: rgb(239 233 222 / 0.08);
+  --color-line-strong: rgb(239 233 222 / 0.14);
+  --color-fg: #efe9de;
+  --color-fg2: #aaa398;
+  --color-fg3: #8a847a;
+  --color-accent: #d9a35b;
+  --color-pos: #4cc38a;
+  --color-neg: #e5484d;
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Instrument Serif", ui-serif, Georgia, serif;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  background: var(--color-page);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}

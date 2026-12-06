@@ -1,0 +1,162 @@
+import { useMutation, useQuery } from "convex/react";
+import { useEffect, useRef, useState } from "react";
+import { EyeOff } from "lucide-react";
+import { api } from "../convex/_generated/api";
+import type { Doc, Id } from "../convex/_generated/dataModel";
+import { errorText } from "./errors";
+
+const QUICK_DICE = [4, 6, 8, 10, 12, 20];
+
+export function Chat({ campaignId }: { campaignId: Id<"campaigns"> }) {
+  const messages = useQuery(api.messages.list, { campaignId });
+  const send = useMutation(api.messages.send);
+  const [body, setBody] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [messages?.length]);
+
+  const submit = (text: string) => {
+    setError(null);
+    send({ campaignId, body: text }).then(
+      () => text === body && setBody(""),
+      (e) => setError(errorText(e)),
+    );
+  };
+
+  return (
+    <>
+      <div ref={scroller} className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 py-3" aria-live="polite">
+        {messages?.length === 0 && (
+          <p className="px-2 text-[13px] text-fg3">No messages yet. Roll for initiative with /r 1d20</p>
+        )}
+        {messages?.map((m, i) => (
+          <Message key={m._id} m={m} grouped={i > 0 && messages[i - 1].userId === m.userId && !m.roll && !messages[i - 1].roll} />
+        ))}
+      </div>
+
+      <div className="shrink-0 border-t border-line p-3">
+        <div className="mb-2 flex gap-1">
+          {QUICK_DICE.map((d) => (
+            <button
+              key={d}
+              onClick={() => submit(`/r 1d${d}`)}
+              className="h-7 flex-1 rounded-[6px] border border-line bg-card text-[12px] text-fg2 tabular-nums transition-colors hover:border-line-strong hover:text-fg"
+            >
+              d{d}
+            </button>
+          ))}
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit(body);
+          }}
+        >
+          <input
+            value={body}
+            onChange={(e) => setBody(e.target.value)}
+            placeholder="Message or /r 1d20+3"
+            aria-label="Chat message"
+            className="h-10 w-full rounded-[10px] border border-line bg-raised px-3 text-fg outline-none transition-colors placeholder:text-fg3 focus:border-accent"
+          />
+        </form>
+        {error ? (
+          <p className="mt-2 text-[12px] text-neg">{error}</p>
+        ) : (
+          <p className="mt-2 text-[12px] leading-4 text-fg3">
+            <Kbd>/r</Kbd> roll <Kbd>/gr</Kbd> secret roll to DM <Kbd>/w</Kbd> whisper to DM
+          </p>
+        )}
+      </div>
+    </>
+  );
+}
+
+function Kbd({ children }: { children: React.ReactNode }) {
+  return (
+    <kbd className="mr-1 ml-2 rounded-[4px] border border-line bg-card px-1 font-sans text-[11px] text-fg2 first:ml-0">
+      {children}
+    </kbd>
+  );
+}
+
+function Message({ m, grouped }: { m: Doc<"messages">; grouped: boolean }) {
+  return (
+    <div className={`rounded-[10px] px-2 ${grouped ? "" : "mt-2 first:mt-0"} ${m.toDm ? "bg-raised/60 py-2" : ""}`}>
+      {!grouped && (
+        <div className="flex h-5 items-center gap-2 text-[13px]">
+          <span className="size-2 shrink-0 rounded-full" style={{ background: m.color }} />
+          <span className="font-medium">{m.name}</span>
+          {m.toDm && (
+            <span className="flex items-center gap-1 text-[12px] text-fg3">
+              <EyeOff size={12} strokeWidth={1.5} />
+              to DM
+            </span>
+          )}
+        </div>
+      )}
+      {m.roll ? <RollCard roll={m.roll} label={m.text} /> : <p className="pl-4 break-words text-fg2">{m.text}</p>}
+    </div>
+  );
+}
+
+// The rich moment of the screen: each die drawn as a face, the total set large.
+function RollCard({ roll, label }: { roll: NonNullable<Doc<"messages">["roll"]>; label: string }) {
+  const d20s = roll.dice.filter((d) => d.sides === 20).flatMap((d) => d.results);
+  const crit = d20s.length === 1 && d20s[0] === 20;
+  const fumble = d20s.length === 1 && d20s[0] === 1;
+  return (
+    <div className="mt-1 ml-4 flex items-center gap-3 rounded-[10px] border border-line bg-card p-3">
+      <div className="min-w-0 flex-1">
+        <p className="text-[12px] text-fg3">
+          {label ? `${label} · ` : ""}
+          <span className="tabular-nums">{roll.expr}</span>
+        </p>
+        <div className="mt-2 flex flex-wrap items-center gap-1">
+          {roll.dice.map((d, i) =>
+            d.results.map((r, j) => (
+              <DieFace key={`${i}-${j}`} sides={d.sides} value={r} negative={d.sign < 0} />
+            )),
+          )}
+          {roll.modifier !== 0 && (
+            <span className="px-1 text-[13px] text-fg2 tabular-nums">
+              {roll.modifier > 0 ? "+" : "−"}
+              {Math.abs(roll.modifier)}
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="text-right">
+        <p
+          className={`text-[32px] leading-none font-medium tabular-nums ${crit ? "text-accent" : fumble ? "text-neg" : ""}`}
+        >
+          {roll.total}
+        </p>
+        {(crit || fumble) && <p className="mt-1 text-[12px] text-fg3">{crit ? "Natural 20" : "Natural 1"}</p>}
+      </div>
+    </div>
+  );
+}
+
+// Signature detail: a d20 is a hexagon outline, other dice a rounded square.
+function DieFace({ sides, value, negative }: { sides: number; value: number; negative: boolean }) {
+  const max = value === sides;
+  const min = value === 1;
+  const tone = sides === 20 && max ? "text-accent" : sides === 20 && min ? "text-neg" : "text-fg";
+  return (
+    <span className={`relative grid size-7 place-items-center text-[12px] font-medium tabular-nums ${tone}`} title={`d${sides}`}>
+      <svg viewBox="0 0 28 28" className="absolute inset-0" aria-hidden>
+        {sides === 20 ? (
+          <path d="M14 1.5 25 7.75v12.5L14 26.5 3 20.25V7.75z" fill="var(--color-raised)" stroke="currentColor" strokeOpacity={max || min ? 0.8 : 0.25} />
+        ) : (
+          <rect x="2.5" y="2.5" width="23" height="23" rx="6" fill="var(--color-raised)" stroke="currentColor" strokeOpacity={0.25} />
+        )}
+      </svg>
+      <span className="relative">{negative ? `−${value}` : value}</span>
+    </span>
+  );
+}

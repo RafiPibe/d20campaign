@@ -1,0 +1,477 @@
+import { useMutation, useQuery } from "convex/react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  ArrowLeft,
+  Copy,
+  Eye,
+  EyeOff,
+  ImageUp,
+  Maximize,
+  Minus,
+  Plus,
+  Trash2,
+  UserPlus,
+} from "lucide-react";
+import { api } from "../convex/_generated/api";
+import type { Doc, Id } from "../convex/_generated/dataModel";
+import { Chat } from "./Chat";
+import { Button, Field } from "./ui";
+import { errorText } from "./errors";
+
+const CELL = 70; // px per grid square at zoom 1
+
+type Campaign = NonNullable<ReturnType<typeof useCampaign>>;
+const useCampaign = (campaignId: Id<"campaigns">) => useQuery(api.campaigns.get, { campaignId });
+
+export function Table({ campaignId, onLeave }: { campaignId: Id<"campaigns">; onLeave: () => void }) {
+  const campaign = useCampaign(campaignId);
+  const [panel, setPanel] = useState<"token" | "map" | null>(null);
+  const [view, setView] = useState({ x: 48, y: 48, s: 0.8 });
+
+  if (campaign === undefined) return <div className="grid h-dvh place-items-center text-fg3">Loading table</div>;
+  const isDm = campaign.me.role === "dm";
+  // Center of the visible map, in grid cells, for placing new tokens.
+  const center = () => ({
+    x: Math.floor((innerWidth / 2 - 48 - view.x) / (CELL * view.s)),
+    y: Math.floor((innerHeight / 2 - view.y) / (CELL * view.s)),
+  });
+
+  return (
+    <div className="grid h-dvh grid-cols-[48px_1fr] grid-rows-[1fr_auto] overflow-hidden md:grid-cols-[48px_1fr_340px] md:grid-rows-1">
+      <nav className="flex flex-col items-center gap-1 border-r border-line bg-deep py-2" aria-label="Tools">
+        <RailButton label="Back to campaigns" onClick={onLeave}>
+          <ArrowLeft size={18} strokeWidth={1.5} />
+        </RailButton>
+        <div className="my-2 h-px w-6 bg-line" />
+        <RailButton label="Add token" active={panel === "token"} onClick={() => setPanel(panel === "token" ? null : "token")}>
+          <UserPlus size={18} strokeWidth={1.5} />
+        </RailButton>
+        {isDm && (
+          <RailButton label="Set map image" active={panel === "map"} onClick={() => setPanel(panel === "map" ? null : "map")}>
+            <ImageUp size={18} strokeWidth={1.5} />
+          </RailButton>
+        )}
+      </nav>
+
+      <div className="relative min-h-0">
+        <Board campaignId={campaignId} campaign={campaign} view={view} setView={setView} />
+        {isDm && !campaign.mapUrl && panel === null && (
+          <Button className="absolute top-3 left-3" onClick={() => setPanel("map")}>
+            <ImageUp size={16} strokeWidth={1.5} />
+            Set a map image
+          </Button>
+        )}
+        {panel === "token" && (
+          <Popover onClose={() => setPanel(null)}>
+            <AddToken campaignId={campaignId} campaign={campaign} at={center} onDone={() => setPanel(null)} />
+          </Popover>
+        )}
+        {panel === "map" && (
+          <Popover onClose={() => setPanel(null)}>
+            <SetMap campaignId={campaignId} gridCells={campaign.gridCells} onDone={() => setPanel(null)} />
+          </Popover>
+        )}
+        <div className="absolute top-3 right-3 flex flex-col overflow-hidden rounded-[10px] border border-line bg-card/90 backdrop-blur-sm">
+          <ZoomButton label="Zoom in" onClick={() => setView((v) => zoomAt(v, 1.25))}>
+            <Plus size={16} strokeWidth={1.5} />
+          </ZoomButton>
+          <span className="py-1 text-center text-[11px] text-fg3 tabular-nums">{Math.round(view.s * 100)}%</span>
+          <ZoomButton label="Zoom out" onClick={() => setView((v) => zoomAt(v, 0.8))}>
+            <Minus size={16} strokeWidth={1.5} />
+          </ZoomButton>
+          <ZoomButton label="Reset view" onClick={() => setView({ x: 48, y: 48, s: 0.8 })}>
+            <Maximize size={16} strokeWidth={1.5} />
+          </ZoomButton>
+        </div>
+        <ul className="absolute bottom-3 left-3 flex max-w-[calc(100%-24px)] flex-wrap gap-1">
+          {campaign.members.map((m) => (
+            <li
+              key={m.userId}
+              className="flex h-8 items-center gap-2 rounded-[8px] border border-line bg-card/90 px-3 text-[13px] backdrop-blur-sm"
+            >
+              <span className="size-2 rounded-full" style={{ background: m.color }} />
+              {m.name}
+              {m.role === "dm" && <span className="text-[12px] text-fg3">DM</span>}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <aside className="col-span-2 flex h-[45dvh] min-h-0 flex-col border-t border-line bg-deep md:col-span-1 md:h-auto md:border-t-0 md:border-l">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4">
+          <h1 className="flex-1 truncate font-medium">{campaign.name}</h1>
+          {campaign.joinCode && <JoinCode code={campaign.joinCode} />}
+        </header>
+        <Chat campaignId={campaignId} />
+      </aside>
+    </div>
+  );
+}
+
+// Zoom around the board's top-left visible area; wheel zoom handles cursor-anchored zoom.
+function zoomAt(v: { x: number; y: number; s: number }, f: number, px = 200, py = 200) {
+  const s = Math.min(3, Math.max(0.2, v.s * f));
+  return { s, x: px - ((px - v.x) * s) / v.s, y: py - ((py - v.y) * s) / v.s };
+}
+
+function Board({
+  campaignId,
+  campaign,
+  view,
+  setView,
+}: {
+  campaignId: Id<"campaigns">;
+  campaign: Campaign;
+  view: { x: number; y: number; s: number };
+  setView: React.Dispatch<React.SetStateAction<{ x: number; y: number; s: number }>>;
+}) {
+  const tokens = useQuery(api.tokens.list, { campaignId });
+  const move = useMutation(api.tokens.move).withOptimisticUpdate((store, { tokenId, x, y }) => {
+    const list = store.getQuery(api.tokens.list, { campaignId });
+    if (list)
+      store.setQuery(
+        api.tokens.list,
+        { campaignId },
+        list.map((t) => (t._id === tokenId ? { ...t, x: Math.round(x), y: Math.round(y) } : t)),
+      );
+  });
+  const ref = useRef<HTMLDivElement>(null);
+  const [aspect, setAspect] = useState(1);
+  const [drag, setDrag] = useState<{ id: Id<"tokens">; dx: number; dy: number } | null>(null);
+  const [selected, setSelected] = useState<Id<"tokens"> | null>(null);
+  const isDm = campaign.me.role === "dm";
+
+  // Native listener: React's onWheel is passive and can't stop page zoom.
+  useEffect(() => {
+    const el = ref.current!;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      setView((v) => zoomAt(v, Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [setView]);
+
+  const width = campaign.gridCells * CELL;
+  const height = campaign.mapUrl ? Math.round((width * aspect) / CELL) * CELL : width;
+
+  const panStart = (e: React.PointerEvent) => {
+    if (e.button !== 0 && e.button !== 1) return;
+    setSelected(null);
+    const sx = e.clientX - view.x;
+    const sy = e.clientY - view.y;
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const onMove = (m: PointerEvent) => setView((v) => ({ ...v, x: m.clientX - sx, y: m.clientY - sy }));
+    const onUp = () => {
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerup", onUp);
+    };
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerup", onUp);
+  };
+
+  const tokenDown = (e: React.PointerEvent, t: Doc<"tokens">) => {
+    e.stopPropagation();
+    setSelected(t._id);
+    if (!isDm && t.ownerId !== campaign.me.userId) return;
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const sx = e.clientX;
+    const sy = e.clientY;
+    const s = view.s;
+    let last = { dx: 0, dy: 0 };
+    const onMove = (m: PointerEvent) => {
+      last = { dx: (m.clientX - sx) / s, dy: (m.clientY - sy) / s };
+      setDrag({ id: t._id, ...last });
+    };
+    const onUp = () => {
+      el.removeEventListener("pointermove", onMove);
+      el.removeEventListener("pointerup", onUp);
+      setDrag(null);
+      const x = Math.round(t.x + last.dx / CELL);
+      const y = Math.round(t.y + last.dy / CELL);
+      // One write per drop, not per mouse move: keeps the free tier's 1M calls/month far away.
+      if (x !== t.x || y !== t.y) void move({ tokenId: t._id, x, y });
+    };
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerup", onUp);
+  };
+
+  return (
+    <div ref={ref} className="absolute inset-0 cursor-grab touch-none overflow-hidden bg-page active:cursor-grabbing" onPointerDown={panStart}>
+      <div
+        className="absolute top-0 left-0 origin-top-left"
+        style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}
+      >
+        {campaign.mapUrl ? (
+          <img
+            src={campaign.mapUrl}
+            alt=""
+            draggable={false}
+            onLoad={(e) => setAspect(e.currentTarget.naturalHeight / e.currentTarget.naturalWidth)}
+            className="absolute inset-0 size-full object-fill select-none"
+          />
+        ) : (
+          <div className="absolute inset-0 bg-card" />
+        )}
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            backgroundImage:
+              "linear-gradient(to right, rgb(239 233 222 / 0.12) 1px, transparent 1px), linear-gradient(to bottom, rgb(239 233 222 / 0.12) 1px, transparent 1px)",
+            backgroundSize: `${CELL}px ${CELL}px`,
+          }}
+        />
+        {tokens?.map((t) => {
+          const d = drag?.id === t._id ? drag : null;
+          const mine = isDm || t.ownerId === campaign.me.userId;
+          return (
+            <div
+              key={t._id}
+              onPointerDown={(e) => tokenDown(e, t)}
+              className={`group absolute grid place-items-center p-1 ${mine ? "cursor-move" : "cursor-default"} ${d ? "z-20" : "z-10"}`}
+              style={{
+                width: CELL,
+                height: CELL,
+                transform: `translate(${t.x * CELL + (d?.dx ?? 0)}px, ${t.y * CELL + (d?.dy ?? 0)}px)`,
+                transition: d ? "none" : "transform 200ms var(--ease-out)",
+                opacity: t.hidden ? 0.5 : 1,
+              }}
+            >
+              <div
+                className="grid size-full place-items-center rounded-full border-[3px] bg-card text-[22px] font-semibold shadow-[0_2px_8px_rgba(0,0,0,0.5)]"
+                style={{ borderColor: t.color }}
+              >
+                {initials(t.name)}
+              </div>
+              <span
+                className={`pointer-events-none absolute top-full mt-1 rounded-[6px] bg-deep/90 px-2 py-0.5 text-[16px] whitespace-nowrap transition-opacity ${selected === t._id || d ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
+              >
+                {t.name}
+                {t.hidden && <span className="text-fg3"> · hidden</span>}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      {selected && tokens && (
+        <TokenActions token={tokens.find((t) => t._id === selected)} isDm={isDm} meId={campaign.me.userId} onDone={() => setSelected(null)} />
+      )}
+    </div>
+  );
+}
+
+function initials(name: string) {
+  return name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+}
+
+function TokenActions({
+  token,
+  isDm,
+  meId,
+  onDone,
+}: {
+  token: Doc<"tokens"> | undefined;
+  isDm: boolean;
+  meId: Id<"users">;
+  onDone: () => void;
+}) {
+  const setHidden = useMutation(api.tokens.setHidden);
+  const remove = useMutation(api.tokens.remove);
+  if (!token || (!isDm && token.ownerId !== meId)) return null;
+  return (
+    <div
+      className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-[12px] border border-line bg-card/95 p-1 backdrop-blur-sm"
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <span className="px-3 text-[13px] font-medium">{token.name}</span>
+      {isDm && (
+        <Button variant="ghost" size="sm" onClick={() => void setHidden({ tokenId: token._id, hidden: !token.hidden })}>
+          {token.hidden ? <Eye size={16} strokeWidth={1.5} /> : <EyeOff size={16} strokeWidth={1.5} />}
+          {token.hidden ? "Show to players" : "Hide from players"}
+        </Button>
+      )}
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => {
+          void remove({ tokenId: token._id });
+          onDone();
+        }}
+      >
+        <Trash2 size={16} strokeWidth={1.5} />
+        Remove
+      </Button>
+    </div>
+  );
+}
+
+function AddToken({
+  campaignId,
+  campaign,
+  at,
+  onDone,
+}: {
+  campaignId: Id<"campaigns">;
+  campaign: Campaign;
+  at: () => { x: number; y: number };
+  onDone: () => void;
+}) {
+  const add = useMutation(api.tokens.add);
+  const isDm = campaign.me.role === "dm";
+  const [name, setName] = useState(isDm ? "" : campaign.me.name);
+  const [owner, setOwner] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={(e: FormEvent) => {
+        e.preventDefault();
+        const ownerId = (owner || undefined) as Id<"users"> | undefined;
+        add({ campaignId, name, ownerId, ...at() }).then(onDone, (err) => setError(errorText(err)));
+      }}
+    >
+      <h2 className="font-medium">Add a token</h2>
+      <Field label="Name">
+        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Goblin archer" autoFocus />
+      </Field>
+      {isDm && (
+        <Field label="Controlled by">
+          <select value={owner} onChange={(e) => setOwner(e.target.value)}>
+            <option value="">DM only</option>
+            {campaign.members
+              .filter((m) => m.role === "player")
+              .map((m) => (
+                <option key={m.userId} value={m.userId}>
+                  {m.name}
+                </option>
+              ))}
+          </select>
+        </Field>
+      )}
+      {error && <p className="text-[13px] text-neg">{error}</p>}
+      <Button type="submit" variant="primary">Place in view</Button>
+    </form>
+  );
+}
+
+function SetMap({ campaignId, gridCells, onDone }: { campaignId: Id<"campaigns">; gridCells: number; onDone: () => void }) {
+  const getUrl = useMutation(api.campaigns.generateMapUploadUrl);
+  const setMap = useMutation(api.campaigns.setMap);
+  const [file, setFile] = useState<File | null>(null);
+  const [cells, setCells] = useState(gridCells);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <form
+      className="flex flex-col gap-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!file) return;
+        setBusy(true);
+        setError(null);
+        (async () => {
+          const res = await fetch(await getUrl({ campaignId }), {
+            method: "POST",
+            headers: { "Content-Type": file.type },
+            body: file,
+          });
+          if (!res.ok) throw new Error("Upload failed");
+          const { storageId } = await res.json();
+          await setMap({ campaignId, mapId: storageId, gridCells: cells });
+        })().then(onDone, (err) => {
+          setError(errorText(err));
+          setBusy(false);
+        });
+      }}
+    >
+      <h2 className="font-medium">Map image</h2>
+      <Field label="Image, up to 10 MB">
+        <input
+          type="file"
+          accept="image/*"
+          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          className="py-2 file:mr-3 file:rounded-[6px] file:border-0 file:bg-card file:px-2 file:text-fg"
+          required
+        />
+      </Field>
+      <Field label="Map width in grid squares">
+        <input type="number" min={5} max={100} value={cells} onChange={(e) => setCells(Number(e.target.value))} />
+      </Field>
+      {error && <p className="text-[13px] text-neg">{error}</p>}
+      <Button type="submit" variant="primary" disabled={busy || !file}>
+        {busy ? "Uploading" : "Use this map"}
+      </Button>
+    </form>
+  );
+}
+
+function Popover({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="absolute top-3 left-3 z-30 w-72 rounded-[14px] border border-line bg-card p-4 shadow-[0_8px_24px_rgba(0,0,0,0.4)] motion-safe:animate-[rise_200ms_var(--ease-out)]">
+      {children}
+    </div>
+  );
+}
+
+function RailButton({
+  label,
+  active,
+  onClick,
+  children,
+}: {
+  label: string;
+  active?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className={`grid size-9 place-items-center rounded-[8px] transition-colors ${active ? "bg-raised text-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "text-fg3 hover:bg-raised hover:text-fg"}`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function ZoomButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      onPointerDown={(e) => e.stopPropagation()}
+      className="grid size-8 place-items-center text-fg2 transition-colors hover:bg-raised hover:text-fg"
+    >
+      {children}
+    </button>
+  );
+}
+
+function JoinCode({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      title="Copy join code for players"
+      onClick={() => {
+        void navigator.clipboard.writeText(code);
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      }}
+      className="flex h-8 items-center gap-2 rounded-[8px] border border-line px-2 text-[12px] text-fg2 tabular-nums transition-colors hover:border-line-strong hover:text-fg"
+    >
+      {copied ? "Copied" : <span className="tracking-[0.08em]">{code}</span>}
+      <Copy size={14} strokeWidth={1.5} />
+    </button>
+  );
+}
