@@ -28,6 +28,7 @@ import {
   Shield,
   CornerUpLeft,
   Magnet,
+  CloudFog,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
@@ -54,9 +55,11 @@ import { cumulativeSquares, FT_PER_SQ } from "./measure";
 import { MeasureOverlay, MeasurePanel, type Measurement } from "./MeasureTool";
 import { snapPoint } from "./shapes";
 import { DrawPanel } from "./DrawTool";
+import { FogPanel } from "./FogTool";
 import { bounds, drawPath, thin, type DrawKind } from "./draw";
 
 const CELL = 70; // px per grid square at zoom 1
+const FOG_SPAN = 1000 * CELL; // fog reaches this far each way, past any map image
 
 type Campaign = NonNullable<ReturnType<typeof useCampaign>>;
 const useCampaign = (campaignId: Id<"campaigns">) =>
@@ -73,7 +76,7 @@ export function Table({
   const images = useQuery(api.images.list, { campaignId });
   const rolls = useRollQueue(campaignId);
   const [panel, setPanel] = useState<
-    "dice" | "map" | "measure" | "draw" | null
+    "dice" | "map" | "measure" | "draw" | "fog" | null
   >(null);
   const [view, setView] = useState({ x: 48, y: 48, s: 0.8 });
   const [side, setSide] = useState<"chat" | "characters" | "settings">("chat");
@@ -113,6 +116,8 @@ export function Table({
   const layer: Layer = isDm ? layerPick : "tokens";
   const switchLayer = (next: Layer) => {
     setLayer(next);
+    if (next !== "gm" && tool === "fog") setTool("select");
+    if (next !== "gm" && panel === "fog") setPanel(null);
     if (next === "map") {
       if (tool === "draw") setTool("select");
       if (panel === "draw") setPanel(null);
@@ -191,6 +196,19 @@ export function Table({
         >
           <Brush size={18} strokeWidth={1.5} />
         </RailButton>
+        {isDm && (
+          <RailButton
+            label="Fog of war (GM layer)"
+            active={tool === "fog"}
+            onClick={() => {
+              setLayer("gm");
+              setTool("fog");
+              setPanel(panel === "fog" ? null : "fog");
+            }}
+          >
+            <CloudFog size={18} strokeWidth={1.5} />
+          </RailButton>
+        )}
         <div className="my-2 h-px w-6 bg-line" />
         <RailButton
           label="Dice roller"
@@ -283,6 +301,11 @@ export function Table({
               isDm={isDm}
               onGm={layer === "gm"}
             />
+          </Popover>
+        )}
+        {panel === "fog" && (
+          <Popover onClose={() => setPanel(null)}>
+            <FogPanel campaignId={campaignId} on={campaign.fog} />
           </Popover>
         )}
         {panel === "measure" && (
@@ -475,7 +498,7 @@ type Token = Doc<"tokens"> & {
   frame?: TokenFrame;
   imageUrl: string | null;
 };
-type Tool = "select" | "pan" | "measure" | "draw";
+type Tool = "select" | "pan" | "measure" | "draw" | "fog";
 type Layer = "map" | "gm" | "tokens";
 type Selection =
   | { kind: "tokens"; ids: Id<"tokens">[]; drawings?: Id<"drawings">[] }
@@ -577,6 +600,17 @@ function Board({
   // Measure tool: the shape being drawn, and the last one if Fade is set to Linger.
   const [measuring, setMeasuring] = useState<Measurement | null>(null);
   const drawings = useQuery(api.drawings.list, { campaignId });
+  const fog = useQuery(api.fog.list, { campaignId });
+  const paintFog = useMutation(api.fog.paint).withOptimisticUpdate((store, args) => {
+    const list = store.getQuery(api.fog.list, { campaignId });
+    if (list)
+      store.setQuery(api.fog.list, { campaignId }, [
+        ...list,
+        { ...args, _id: crypto.randomUUID() as Id<"fog">, _creationTime: Date.now() },
+      ]);
+  });
+  // Fog rect being dragged, in grid cells.
+  const [fogBox, setFogBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const addDrawing = useMutation(api.drawings.add);
   const removeDrawing = useMutation(api.drawings.remove);
   const setDrawingsHidden = useMutation(api.drawings.setHidden);
@@ -758,6 +792,7 @@ function Board({
     if (e.button !== 0) return;
     if (tool === "measure") return measureStart(e);
     if (tool === "draw") return drawStart(e);
+    if (tool === "fog") return fogStart(e);
     // On the Map layer, clicking empty space deselects and dragging pans (no dead marquee).
     if (layer === "map") {
       setSelected(null);
@@ -813,6 +848,34 @@ function Board({
         [...new Set([...keep, ...hit])],
         [...new Set([...keepDrawings, ...hitDrawings])],
       );
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", end);
+  };
+
+  // Fog brush: drag a box, snapped outward to whole squares.
+  const fogStart = (e: React.PointerEvent) => {
+    const a = toBoard(e.clientX, e.clientY);
+    const cells = (b: { x: number; y: number }) => {
+      const x = Math.floor(Math.min(a.x, b.x) / CELL);
+      const y = Math.floor(Math.min(a.y, b.y) / CELL);
+      return {
+        x,
+        y,
+        w: Math.ceil(Math.max(a.x, b.x) / CELL) - x || 1,
+        h: Math.ceil(Math.max(a.y, b.y) / CELL) - y || 1,
+      };
+    };
+    let box = cells(a);
+    setFogBox(box);
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const move = (m: PointerEvent) => setFogBox((box = cells(toBoard(m.clientX, m.clientY))));
+    const end = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", end);
+      setFogBox(null);
+      void paintFog({ campaignId, reveal: settings.fogReveal, ...box });
     };
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", end);
@@ -1331,7 +1394,7 @@ function Board({
   return (
     <div
       ref={ref}
-      className={`absolute inset-0 touch-none overflow-hidden bg-page select-none ${panning ? "cursor-grabbing" : tool === "pan" || spaceHeld ? "cursor-grab" : tool === "measure" || tool === "draw" ? "cursor-crosshair" : "cursor-default"}`}
+      className={`absolute inset-0 touch-none overflow-hidden bg-page select-none ${panning ? "cursor-grabbing" : tool === "pan" || spaceHeld ? "cursor-grab" : tool === "measure" || tool === "draw" || tool === "fog" ? "cursor-crosshair" : "cursor-default"}`}
       onPointerDown={boardDown}
       onContextMenu={(e) => e.preventDefault()}
       // Middle-click would start the browser's auto-scroll instead of panning.
@@ -1440,6 +1503,42 @@ function Board({
           {drawings?.filter((d) => !d.hidden).map(renderDrawing)}
           {renderInk(false)}
         </svg>
+        {/* Fog of war: opaque for players, dimmed for the DM. Above tokens; a token being dragged (z-20) shows through. */}
+        {/* The DM also sees it while using the fog tool, to prepare before switching it on. */}
+        {(campaign.fog || (isDm && tool === "fog")) && fog && (
+          <svg className="pointer-events-none absolute inset-0 z-[19] size-full overflow-visible" aria-hidden>
+            <defs>
+              <mask id="fog-mask" maskUnits="userSpaceOnUse" x={-FOG_SPAN} y={-FOG_SPAN} width={FOG_SPAN * 2} height={FOG_SPAN * 2}>
+                <rect x={-FOG_SPAN} y={-FOG_SPAN} width={FOG_SPAN * 2} height={FOG_SPAN * 2} fill="white" />
+                {[...fog, ...(fogBox ? [{ _id: "live", reveal: settings.fogReveal, ...fogBox }] : [])].map((f) => (
+                  <rect
+                    key={f._id}
+                    x={f.x * CELL}
+                    y={f.y * CELL}
+                    width={f.w * CELL}
+                    height={f.h * CELL}
+                    fill={f.reveal ? "black" : "white"}
+                  />
+                ))}
+              </mask>
+            </defs>
+            <rect
+              x={-FOG_SPAN}
+              y={-FOG_SPAN}
+              width={FOG_SPAN * 2}
+              height={FOG_SPAN * 2}
+              fill="var(--color-deep)"
+              opacity={isDm ? 0.55 : 1}
+              mask="url(#fog-mask)"
+            />
+          </svg>
+        )}
+        {fogBox && (
+          <div
+            className={`pointer-events-none absolute z-[19] rounded-[4px] border-2 border-dashed ${settings.fogReveal ? "border-accent" : "border-fg3"}`}
+            style={{ left: fogBox.x * CELL, top: fogBox.y * CELL, width: fogBox.w * CELL, height: fogBox.h * CELL }}
+          />
+        )}
         {tokens?.map((t) => {
           const d = drag?.ids.includes(t._id) ? drag : null;
           const mine = canControl(t);

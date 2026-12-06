@@ -95,6 +95,7 @@ export const get = query({
       name: campaign.name,
       gridCells: campaign.gridCells,
       gridRows: campaign.gridRows ?? null,
+      fog: campaign.fog ?? false,
       joinCode: me.role === "dm" ? campaign.joinCode : null,
       me: { userId: me.userId, role: me.role, name: me.name },
       members: members.map((m) => ({ userId: m.userId, name: m.name, role: m.role, color: m.color })),

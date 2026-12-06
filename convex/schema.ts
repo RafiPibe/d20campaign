@@ -27,6 +27,7 @@ export default defineSchema({
     joinCode: v.string(),
     gridCells: v.number(), // board width in grid squares
     gridRows: v.optional(v.number()), // board height; unset = grows to cover the map images
+    fog: v.optional(v.boolean()), // fog of war on: players see only revealed areas
   }).index("by_joinCode", ["joinCode"]),
   // Role lives here, not on the user: the same account can DM one game and play in another.
   members: defineTable({
@@ -87,6 +88,15 @@ export default defineSchema({
     fill: v.optional(v.string()),
     width: v.number(),
     hidden: v.optional(v.boolean()), // on the GM layer: only the DM sees it
+  }).index("by_campaignId", ["campaignId"]),
+  // Fog of war edits, applied oldest first over a fully fogged board. Rects in grid cells.
+  fog: defineTable({
+    campaignId: v.id("campaigns"),
+    reveal: v.boolean(), // true clears fog, false paints it back
+    x: v.number(),
+    y: v.number(),
+    w: v.number(),
+    h: v.number(),
   }).index("by_campaignId", ["campaignId"]),
   messages: defineTable({
     campaignId: v.id("campaigns"),

@@ -22,6 +22,7 @@ export type Settings = {
   drawFill: string; // "" = no fill
   drawWidth: number;
   imageSnap: boolean;
+  fogReveal: boolean; // fog tool brush: reveal (true) or hide
 };
 const KEY = "d20campaign.settings";
 const DEFAULTS: Settings = {
@@ -44,6 +45,7 @@ const DEFAULTS: Settings = {
   drawFill: "",
   drawWidth: 6,
   imageSnap: true,
+  fogReveal: true,
 };
 
 function read(): Settings {
