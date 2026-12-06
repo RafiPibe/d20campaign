@@ -180,11 +180,11 @@ function RollCard({ roll, label }: { roll: NonNullable<Doc<"messages">["roll"]>;
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-x-1 gap-y-1 text-[15px] text-fg2 tabular-nums">
           {roll.dice.map((d, i) => (
-            <span key={i} className="flex items-center gap-1">
+            <span key={i} className="contents">
               {(i > 0 || d.sign < 0) && <span className="px-0.5">{d.sign < 0 ? "−" : "+"}</span>}
               <span>(</span>
               {d.results.map((r, j) => (
-                <span key={j} className="flex items-center gap-1">
+                <span key={j} className="contents">
                   {j > 0 && <span className="text-fg3">+</span>}
                   <DieFace sides={d.sides} value={r} />
                 </span>

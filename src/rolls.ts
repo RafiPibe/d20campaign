@@ -23,7 +23,9 @@ export function percentileDice(value: number): [tens: number, ones: number] {
 // so the 3D dice land on what the server already rolled.
 export function notation(roll: Roll): string | null {
   const groups = new Map<number, number[]>();
+  let count = 0;
   const add = (sides: number, value: number) => {
+    count++;
     const list = groups.get(sides);
     if (list) list.push(value);
     else groups.set(sides, [value]);
@@ -31,6 +33,8 @@ export function notation(roll: Roll): string | null {
   for (const d of roll.dice) {
     if (!SHAPES.has(d.sides)) return null;
     for (const r of d.results) {
+      // Big rolls throw only the first MAX_DICE physical dice; chat still shows every result.
+      if (count + (d.sides === 100 ? 2 : 1) > MAX_DICE) break;
       if (d.sides === 100) {
         const [tens, ones] = percentileDice(r);
         add(100, tens);
@@ -41,7 +45,7 @@ export function notation(roll: Roll): string | null {
     }
   }
   const all = [...groups.values()].flat();
-  if (all.length === 0 || all.length > MAX_DICE) return null;
+  if (all.length === 0) return null;
   return (
     [...groups].map(([s, r]) => `${r.length}d${s}`).join("+") +
     "@" +
