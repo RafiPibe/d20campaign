@@ -11,11 +11,32 @@ const KINDS = [
   ["rect", "Rectangle", Square],
   ["ellipse", "Ellipse", Circle],
 ] as const;
-const SWATCHES = ["#e5484d", "#f5a524", "#d9a35b", "#4cc38a", "#3b82f6", "#a78bfa", "#efe9de", "#12110f"];
+const SWATCHES = [
+  "#e5484d",
+  "#f5a524",
+  "#d9a35b",
+  "#4cc38a",
+  "#3b82f6",
+  "#a78bfa",
+  "#efe9de",
+  "#12110f",
+];
 
-function Swatches({ label, value, onChange }: { label: string; value: string; onChange: (c: string) => void }) {
+function Swatches({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (c: string) => void;
+}) {
   return (
-    <div className="flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label={label}>
+    <div
+      className="flex flex-wrap items-center gap-1.5"
+      role="radiogroup"
+      aria-label={label}
+    >
       {SWATCHES.map((c) => (
         <button
           key={c}
@@ -39,13 +60,30 @@ function Swatches({ label, value, onChange }: { label: string; value: string; on
   );
 }
 
-export function DrawPanel({ campaignId, isDm }: { campaignId: Id<"campaigns">; isDm: boolean }) {
+export function DrawPanel({
+  campaignId,
+  isDm,
+  onGm,
+}: {
+  campaignId: Id<"campaigns">;
+  isDm: boolean;
+  onGm?: boolean;
+}) {
   const s = useSettings();
   const clear = useMutation(api.drawings.clear);
   return (
     <div className="flex flex-col gap-4">
       <h2 className="font-medium">Draw</h2>
-      <div className="grid grid-cols-4 gap-1" role="radiogroup" aria-label="Draw shape">
+      {isDm && onGm && (
+        <p className="-mt-2 text-[12px] text-accent">
+          Drawing on the GM layer (hidden from players)
+        </p>
+      )}
+      <div
+        className="grid grid-cols-4 gap-1"
+        role="radiogroup"
+        aria-label="Draw shape"
+      >
         {KINDS.map(([v, text, Icon]) => (
           <button
             key={v}
@@ -61,7 +99,11 @@ export function DrawPanel({ campaignId, isDm }: { campaignId: Id<"campaigns">; i
       </div>
       <div className="flex flex-col gap-2">
         <span className="text-[13px] text-fg2">Colour</span>
-        <Swatches label="Colour" value={s.drawColor} onChange={(c) => setSettings({ drawColor: c })} />
+        <Swatches
+          label="Colour"
+          value={s.drawColor}
+          onChange={(c) => setSettings({ drawColor: c })}
+        />
       </div>
       {(s.drawKind === "rect" || s.drawKind === "ellipse") && (
         <div className="flex flex-col gap-2">
@@ -75,7 +117,11 @@ export function DrawPanel({ campaignId, isDm }: { campaignId: Id<"campaigns">; i
               No fill
             </button>
           </span>
-          <Swatches label="Fill" value={s.drawFill} onChange={(c) => setSettings({ drawFill: c })} />
+          <Swatches
+            label="Fill"
+            value={s.drawFill}
+            onChange={(c) => setSettings({ drawFill: c })}
+          />
         </div>
       )}
       <label className="flex flex-col gap-2">
@@ -93,7 +139,14 @@ export function DrawPanel({ campaignId, isDm }: { campaignId: Id<"campaigns">; i
             className="flex-1 accent-[var(--color-accent)]"
           />
           <span className="grid size-8 place-items-center" aria-hidden>
-            <span className="rounded-full" style={{ width: Math.min(30, s.drawWidth), height: Math.min(30, s.drawWidth), background: s.drawColor }} />
+            <span
+              className="rounded-full"
+              style={{
+                width: Math.min(30, s.drawWidth),
+                height: Math.min(30, s.drawWidth),
+                background: s.drawColor,
+              }}
+            />
           </span>
         </div>
       </label>
@@ -102,7 +155,14 @@ export function DrawPanel({ campaignId, isDm }: { campaignId: Id<"campaigns">; i
         size="sm"
         className="self-start"
         onClick={() => {
-          if (confirm(isDm ? "Clear every drawing on the map?" : "Clear all of your drawings?")) void clear({ campaignId });
+          if (
+            confirm(
+              isDm
+                ? "Clear every drawing on the map?"
+                : "Clear all of your drawings?",
+            )
+          )
+            void clear({ campaignId });
         }}
       >
         <Trash2 size={16} strokeWidth={1.5} />

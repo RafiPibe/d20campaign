@@ -15,7 +15,9 @@ export const list = query({
     // Character tokens take their live name, picture and controllers from the character.
     return await Promise.all(
       visible.map(async (t) => {
-        const c = t.characterId ? await ctx.db.get("characters", t.characterId) : null;
+        const c = t.characterId
+          ? await ctx.db.get("characters", t.characterId)
+          : null;
         return {
           ...t,
           name: c?.name ?? t.name,
@@ -35,25 +37,36 @@ export const add = mutation({
     y: v.number(),
     ownerId: v.optional(v.id("users")),
     characterId: v.optional(v.id("characters")),
+    hidden: v.optional(v.boolean()), // placed on the GM layer (DM only)
   },
   handler: async (ctx, args) => {
     const me = await requireMember(ctx, args.campaignId);
-    const character = args.characterId ? await ctx.db.get("characters", args.characterId) : null;
-    if (args.characterId && character?.campaignId !== args.campaignId) throw new ConvexError("That character isn't in this campaign");
+    const character = args.characterId
+      ? await ctx.db.get("characters", args.characterId)
+      : null;
+    if (args.characterId && character?.campaignId !== args.campaignId)
+      throw new ConvexError("That character isn't in this campaign");
     // Free-form tokens are the DM's tool; players only place characters assigned to them.
-    if (!character && me.role !== "dm") throw new ConvexError("Only the DM can add tokens");
+    if (!character && me.role !== "dm")
+      throw new ConvexError("Only the DM can add tokens");
     // Players may place only characters the DM assigned to them, and get one token each:
     // dragging the character in again moves that token. The DM can place copies (a pack of goblins).
     if (character && me.role !== "dm") {
-      if (!character.controllers.includes(me.userId)) throw new ConvexError("That character isn't yours");
+      if (!character.controllers.includes(me.userId))
+        throw new ConvexError("That character isn't yours");
       const existing = (
         await ctx.db
           .query("tokens")
-          .withIndex("by_campaignId", (q) => q.eq("campaignId", args.campaignId))
+          .withIndex("by_campaignId", (q) =>
+            q.eq("campaignId", args.campaignId),
+          )
           .take(500)
-      ).find((t) => t.characterId === character._id);
+      ).find((t) => t.characterId === character._id && !t.hidden);
       if (existing) {
-        await ctx.db.patch("tokens", existing._id, { x: Math.max(0, Math.round(args.x)), y: Math.max(0, Math.round(args.y)) });
+        await ctx.db.patch("tokens", existing._id, {
+          x: Math.max(0, Math.round(args.x)),
+          y: Math.max(0, Math.round(args.y)),
+        });
         return existing._id;
       }
     }
@@ -67,24 +80,35 @@ export const add = mutation({
           )
           .unique()
       : null;
-    if (ownerId && !owner) throw new ConvexError("That player isn't in this campaign");
+    if (ownerId && !owner)
+      throw new ConvexError("That player isn't in this campaign");
     const firstController = character?.controllers[0]
       ? await ctx.db
           .query("members")
           .withIndex("by_campaignId_and_userId", (q) =>
-            q.eq("campaignId", args.campaignId).eq("userId", character.controllers[0]),
+            q
+              .eq("campaignId", args.campaignId)
+              .eq("userId", character.controllers[0]),
           )
           .unique()
       : null;
-    const name = character?.name ?? (args.name.trim().slice(0, 40) || owner?.name || "Token");
+    const name =
+      character?.name ??
+      (args.name.trim().slice(0, 40) || owner?.name || "Token");
+    const hidden = me.role === "dm" && !!args.hidden;
     // Step right until the square is free, so new tokens never hide each other.
+    // Check only the target layer so hidden GM tokens don't push visible tokens aside.
     const taken = new Set(
       (
         await ctx.db
           .query("tokens")
-          .withIndex("by_campaignId", (q) => q.eq("campaignId", args.campaignId))
+          .withIndex("by_campaignId", (q) =>
+            q.eq("campaignId", args.campaignId),
+          )
           .take(500)
-      ).map((t) => `${t.x},${t.y}`),
+      )
+        .filter((t) => t.hidden === hidden)
+        .map((t) => `${t.x},${t.y}`),
     );
     let x = Math.max(0, Math.round(args.x));
     const y = Math.max(0, Math.round(args.y));
@@ -96,7 +120,7 @@ export const add = mutation({
       x,
       y,
       ownerId,
-      hidden: false,
+      hidden,
       ...(character && { characterId: character._id }),
     });
   },
@@ -109,10 +133,18 @@ async function loadOwned(
 ) {
   const token = await ctx.db.get("tokens", tokenId);
   if (!token) throw new ConvexError("Token is gone");
-  const me = await requireMember(ctx, token.campaignId, dmOnly ? "dm" : undefined);
-  const character = token.characterId ? await ctx.db.get("characters", token.characterId) : null;
-  const controls = token.ownerId === me.userId || !!character?.controllers.includes(me.userId);
-  if (me.role !== "dm" && !controls) throw new ConvexError("Not your token");
+  const me = await requireMember(
+    ctx,
+    token.campaignId,
+    dmOnly ? "dm" : undefined,
+  );
+  const character = token.characterId
+    ? await ctx.db.get("characters", token.characterId)
+    : null;
+  const controls =
+    token.ownerId === me.userId || !!character?.controllers.includes(me.userId);
+  if (me.role !== "dm" && (token.hidden || !controls))
+    throw new ConvexError("Not your token");
   return token;
 }
 
@@ -120,7 +152,10 @@ export const move = mutation({
   args: { tokenId: v.id("tokens"), x: v.number(), y: v.number() },
   handler: async (ctx, { tokenId, x, y }) => {
     await loadOwned(ctx, tokenId);
-    await ctx.db.patch("tokens", tokenId, { x: Math.round(x), y: Math.round(y) });
+    await ctx.db.patch("tokens", tokenId, {
+      x: Math.round(x),
+      y: Math.round(y),
+    });
   },
 });
 
@@ -144,18 +179,28 @@ export const resize = mutation({
   args: { tokenId: v.id("tokens"), size: v.number() },
   handler: async (ctx, { tokenId, size }) => {
     await loadOwned(ctx, tokenId, true); // DM only
-    await ctx.db.patch("tokens", tokenId, { size: Math.min(10, Math.max(1, Math.round(size))) });
+    await ctx.db.patch("tokens", tokenId, {
+      size: Math.min(10, Math.max(1, Math.round(size))),
+    });
   },
 });
 
 // Group drag: one write for every selected token, each checked like a single move.
 export const moveMany = mutation({
-  args: { moves: v.array(v.object({ tokenId: v.id("tokens"), x: v.number(), y: v.number() })) },
+  args: {
+    moves: v.array(
+      v.object({ tokenId: v.id("tokens"), x: v.number(), y: v.number() }),
+    ),
+  },
   handler: async (ctx, { moves }) => {
-    if (moves.length > 100) throw new ConvexError("Move at most 100 tokens at once");
+    if (moves.length > 100)
+      throw new ConvexError("Move at most 100 tokens at once");
     for (const { tokenId, x, y } of moves) {
       await loadOwned(ctx, tokenId);
-      await ctx.db.patch("tokens", tokenId, { x: Math.round(x), y: Math.round(y) });
+      await ctx.db.patch("tokens", tokenId, {
+        x: Math.round(x),
+        y: Math.round(y),
+      });
     }
   },
 });
@@ -165,6 +210,8 @@ export const rotate = mutation({
   handler: async (ctx, { tokenId, rotation }) => {
     await loadOwned(ctx, tokenId);
     if (!Number.isFinite(rotation)) throw new ConvexError("Bad angle");
-    await ctx.db.patch("tokens", tokenId, { rotation: ((Math.round(rotation) % 360) + 360) % 360 });
+    await ctx.db.patch("tokens", tokenId, {
+      rotation: ((Math.round(rotation) % 360) + 360) % 360,
+    });
   },
 });

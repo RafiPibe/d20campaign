@@ -72,6 +72,7 @@ export default defineSchema({
     color: v.string(),
     fill: v.optional(v.string()),
     width: v.number(),
+    hidden: v.optional(v.boolean()), // on the GM layer: only the DM sees it
   }).index("by_campaignId", ["campaignId"]),
   messages: defineTable({
     campaignId: v.id("campaigns"),

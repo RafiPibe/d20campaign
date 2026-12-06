@@ -9,35 +9,55 @@ const HEX = /^#[0-9a-f]{6}$/i;
 export const list = query({
   args: { campaignId: v.id("campaigns") },
   handler: async (ctx, { campaignId }) => {
-    await requireMember(ctx, campaignId);
-    return await ctx.db
+    const me = await requireMember(ctx, campaignId);
+    const all = await ctx.db
       .query("drawings")
       .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
       .take(MAX_DRAWINGS);
+    // GM-layer drawings never leave the server for players.
+    return me.role === "dm" ? all : all.filter((d) => !d.hidden);
   },
 });
 
 export const add = mutation({
   args: {
     campaignId: v.id("campaigns"),
-    kind: v.union(v.literal("free"), v.literal("line"), v.literal("rect"), v.literal("ellipse")),
+    kind: v.union(
+      v.literal("free"),
+      v.literal("line"),
+      v.literal("rect"),
+      v.literal("ellipse"),
+    ),
     points: v.array(v.number()),
     color: v.string(),
     fill: v.optional(v.string()),
     width: v.number(),
+    hidden: v.optional(v.boolean()),
   },
-  handler: async (ctx, { campaignId, kind, points, color, fill, width }) => {
+  handler: async (
+    ctx,
+    { campaignId, kind, points, color, fill, width, hidden },
+  ) => {
     const me = await requireMember(ctx, campaignId);
-    if (points.length < 2 || points.length % 2 || points.length > MAX_COORDS || !points.every(Number.isFinite))
+    if (
+      points.length < 2 ||
+      points.length % 2 ||
+      points.length > MAX_COORDS ||
+      !points.every(Number.isFinite)
+    )
       throw new ConvexError("That drawing is too long");
-    if (!HEX.test(color) || (fill !== undefined && !HEX.test(fill))) throw new ConvexError("Pick a colour");
+    if (!HEX.test(color) || (fill !== undefined && !HEX.test(fill)))
+      throw new ConvexError("Pick a colour");
     const count = (
       await ctx.db
         .query("drawings")
         .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
         .take(MAX_DRAWINGS)
     ).length;
-    if (count >= MAX_DRAWINGS) throw new ConvexError(`The map holds ${MAX_DRAWINGS} drawings. Clear some first`);
+    if (count >= MAX_DRAWINGS)
+      throw new ConvexError(
+        `The map holds ${MAX_DRAWINGS} drawings. Clear some first`,
+      );
     return await ctx.db.insert("drawings", {
       campaignId,
       userId: me.userId,
@@ -46,6 +66,7 @@ export const add = mutation({
       color,
       fill,
       width: Math.min(50, Math.max(1, width)),
+      hidden: me.role === "dm" && hidden ? true : undefined, // only the DM draws on the GM layer
     });
   },
 });
@@ -56,7 +77,8 @@ export const remove = mutation({
     const d = await ctx.db.get("drawings", drawingId);
     if (!d) return;
     const me = await requireMember(ctx, d.campaignId);
-    if (me.role !== "dm" && d.userId !== me.userId) throw new ConvexError("You can only delete your own drawings");
+    if (me.role !== "dm" && (d.hidden || d.userId !== me.userId))
+      throw new ConvexError("You can only delete your own drawings");
     await ctx.db.delete("drawings", drawingId);
   },
 });
@@ -70,23 +92,47 @@ export const clear = mutation({
       .query("drawings")
       .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
       .take(MAX_DRAWINGS);
-    for (const d of all) if (me.role === "dm" || d.userId === me.userId) await ctx.db.delete("drawings", d._id);
+    for (const d of all)
+      if (me.role === "dm" || (!d.hidden && d.userId === me.userId))
+        await ctx.db.delete("drawings", d._id);
   },
 });
 
 // Move several drawings by the same offset (group drags). DM moves any, players their own.
 export const move = mutation({
-  args: { drawingIds: v.array(v.id("drawings")), dx: v.number(), dy: v.number() },
+  args: {
+    drawingIds: v.array(v.id("drawings")),
+    dx: v.number(),
+    dy: v.number(),
+  },
   handler: async (ctx, { drawingIds, dx, dy }) => {
-    if (drawingIds.length > 200) throw new ConvexError("Move at most 200 drawings at once");
-    if (!Number.isFinite(dx) || !Number.isFinite(dy)) throw new ConvexError("Bad offset");
+    if (drawingIds.length > 200)
+      throw new ConvexError("Move at most 200 drawings at once");
+    if (!Number.isFinite(dx) || !Number.isFinite(dy))
+      throw new ConvexError("Bad offset");
     for (const id of drawingIds) {
       const d = await ctx.db.get("drawings", id);
       if (!d) continue;
       const me = await requireMember(ctx, d.campaignId);
-      if (me.role !== "dm" && d.userId !== me.userId) throw new ConvexError("You can only move your own drawings");
-      const points = d.points.map((n, i) => Math.round((n + (i % 2 ? dy : dx)) * 10) / 10);
+      if (me.role !== "dm" && (d.hidden || d.userId !== me.userId))
+        throw new ConvexError("You can only move your own drawings");
+      const points = d.points.map(
+        (n, i) => Math.round((n + (i % 2 ? dy : dx)) * 10) / 10,
+      );
       await ctx.db.patch("drawings", id, { points });
+    }
+  },
+});
+
+// DM moves drawings between the token layer and the GM layer.
+export const setHidden = mutation({
+  args: { drawingIds: v.array(v.id("drawings")), hidden: v.boolean() },
+  handler: async (ctx, { drawingIds, hidden }) => {
+    for (const id of drawingIds.slice(0, 200)) {
+      const d = await ctx.db.get("drawings", id);
+      if (!d) continue;
+      await requireMember(ctx, d.campaignId, "dm");
+      await ctx.db.patch("drawings", id, { hidden });
     }
   },
 });

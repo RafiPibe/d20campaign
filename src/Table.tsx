@@ -24,6 +24,9 @@ import {
   Hand,
   Ruler,
   Brush,
+  Layers,
+  Map as MapIcon,
+  Shield,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
@@ -60,10 +63,14 @@ export function Table({
   const campaign = useCampaign(campaignId);
   const images = useQuery(api.images.list, { campaignId });
   const rolls = useRollQueue(campaignId);
-  const [panel, setPanel] = useState<"dice" | "map" | "measure" | "draw" | null>(null);
+  const [panel, setPanel] = useState<
+    "dice" | "map" | "measure" | "draw" | null
+  >(null);
   const [view, setView] = useState({ x: 48, y: 48, s: 0.8 });
   const [side, setSide] = useState<"chat" | "characters" | "settings">("chat");
   const [tool, setTool] = useState<Tool>("select");
+  // DM's working layer. Players always work on the token layer.
+  const [layerPick, setLayer] = useState<Layer>("tokens");
   const mapArea = useRef<HTMLDivElement>(null);
   const { sideWidth, sideCollapsed } = useSettings();
   const [dragWidth, setDragWidth] = useState<number | null>(null);
@@ -94,6 +101,14 @@ export function Table({
       </div>
     );
   const isDm = campaign.me.role === "dm";
+  const layer: Layer = isDm ? layerPick : "tokens";
+  const switchLayer = (next: Layer) => {
+    setLayer(next);
+    if (next === "map") {
+      if (tool === "draw") setTool("select");
+      if (panel === "draw") setPanel(null);
+    }
+  };
   // Zoom and centre so the whole play area is in view.
   const fit = () => {
     const r = mapArea.current!.getBoundingClientRect();
@@ -160,6 +175,7 @@ export function Table({
           label="Draw on the map"
           active={tool === "draw"}
           onClick={() => {
+            if (layer === "map") setLayer("tokens");
             setTool("draw");
             setPanel(panel === "draw" ? null : "draw");
           }}
@@ -192,6 +208,8 @@ export function Table({
           view={view}
           setView={setView}
           tool={tool}
+          layer={layer}
+          onSwitchToTokens={() => setLayer("tokens")}
         />
         <DiceTray message={rolls.current} onDone={rolls.done} />
         {isDm && images?.length === 0 && panel === null && (
@@ -205,7 +223,11 @@ export function Table({
         )}
         {panel === "draw" && (
           <Popover onClose={() => setPanel(null)}>
-            <DrawPanel campaignId={campaignId} isDm={isDm} />
+            <DrawPanel
+              campaignId={campaignId}
+              isDm={isDm}
+              onGm={layer === "gm"}
+            />
           </Popover>
         )}
         {panel === "measure" && (
@@ -224,7 +246,10 @@ export function Table({
               campaignId={campaignId}
               size={boardSize(campaign, images)}
               view={view}
-              onDone={() => setPanel(null)}
+              onDone={() => {
+                setPanel(null);
+                switchLayer("map");
+              }}
             />
           </Popover>
         )}
@@ -248,11 +273,60 @@ export function Table({
             <Maximize size={16} strokeWidth={1.5} />
           </ZoomButton>
         </div>
-        <PlayerPills
-          campaignId={campaignId}
-          members={campaign.members}
-          isDm={isDm}
-        />
+        <div className="hud absolute bottom-3 left-3 z-20 flex max-w-[calc(100%-24px)] flex-col items-start gap-2">
+          {isDm && (
+            <div
+              className="flex items-center gap-1 rounded-[10px] border border-line bg-card/90 p-1 backdrop-blur-sm"
+              role="radiogroup"
+              aria-label="Layer"
+            >
+              <Layers
+                size={14}
+                strokeWidth={1.5}
+                className="mx-1 text-fg3"
+                aria-hidden
+              />
+              {(
+                [
+                  [
+                    "map",
+                    "Map",
+                    MapIcon,
+                    "Map images: move, resize, lock, crop",
+                  ],
+                  [
+                    "gm",
+                    "GM",
+                    Shield,
+                    "GM layer: tokens and drawings only you can see",
+                  ],
+                  ["tokens", "Tokens", Users, "Token layer: what players see"],
+                ] as const
+              ).map(([id, label, Icon, hint]) => (
+                <button
+                  key={id}
+                  role="radio"
+                  aria-checked={layer === id}
+                  title={hint}
+                  onClick={() => switchLayer(id)}
+                  className={`flex h-7 items-center gap-1.5 rounded-[6px] px-2 text-[12px] transition-colors ${layer === id ? "bg-raised text-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "text-fg3 hover:text-fg"}`}
+                >
+                  <Icon
+                    size={14}
+                    strokeWidth={1.5}
+                    className={layer === id ? "text-accent" : ""}
+                  />
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          <PlayerPills
+            campaignId={campaignId}
+            members={campaign.members}
+            isDm={isDm}
+          />
+        </div>
       </div>
 
       <aside
@@ -395,6 +469,7 @@ type Token = Doc<"tokens"> & {
   imageUrl: string | null;
 };
 type Tool = "select" | "pan" | "measure" | "draw";
+type Layer = "map" | "gm" | "tokens";
 type Selection =
   | { kind: "tokens"; ids: Id<"tokens">[]; drawings?: Id<"drawings">[] }
   | { kind: "image"; id: Id<"images"> }
@@ -406,6 +481,8 @@ function Board({
   view,
   setView,
   tool,
+  layer,
+  onSwitchToTokens,
 }: {
   campaignId: Id<"campaigns">;
   campaign: Campaign;
@@ -414,6 +491,8 @@ function Board({
     React.SetStateAction<{ x: number; y: number; s: number }>
   >;
   tool: Tool;
+  layer: Layer;
+  onSwitchToTokens?: () => void;
 }) {
   const tokens = useQuery(api.tokens.list, { campaignId });
   const images = useQuery(api.images.list, { campaignId });
@@ -493,17 +572,26 @@ function Board({
   const drawings = useQuery(api.drawings.list, { campaignId });
   const addDrawing = useMutation(api.drawings.add);
   const removeDrawing = useMutation(api.drawings.remove);
-  const moveDrawings = useMutation(api.drawings.move).withOptimisticUpdate((store, { drawingIds, dx, dy }) => {
-    const list = store.getQuery(api.drawings.list, { campaignId });
-    if (list)
-      store.setQuery(
-        api.drawings.list,
-        { campaignId },
-        list.map((d) => (drawingIds.includes(d._id) ? { ...d, points: d.points.map((n, i) => n + (i % 2 ? dy : dx)) } : d)),
-      );
-  });
+  const setDrawingsHidden = useMutation(api.drawings.setHidden);
+  const moveDrawings = useMutation(api.drawings.move).withOptimisticUpdate(
+    (store, { drawingIds, dx, dy }) => {
+      const list = store.getQuery(api.drawings.list, { campaignId });
+      if (list)
+        store.setQuery(
+          api.drawings.list,
+          { campaignId },
+          list.map((d) =>
+            drawingIds.includes(d._id)
+              ? { ...d, points: d.points.map((n, i) => n + (i % 2 ? dy : dx)) }
+              : d,
+          ),
+        );
+    },
+  );
   // The stroke being drawn right now (only on this screen until the pen lifts).
-  const [ink, setInk] = useState<{ kind: DrawKind; points: number[] } | null>(null);
+  const [ink, setInk] = useState<{ kind: DrawKind; points: number[] } | null>(
+    null,
+  );
   const [lingering, setLingering] = useState<Measurement | null>(null);
   // Hand cursor only while it means something: Hand tool, Space held, or mid-pan.
   const [spaceHeld, setSpaceHeld] = useState(false);
@@ -522,18 +610,34 @@ function Board({
   } | null>(null);
   const [selected, setSelected] = useState<Selection>(null);
   const [cropping, setCropping] = useState(false);
+  // Switching layers drops the selection so nothing off-layer stays selected.
+  const [prevLayer, setPrevLayer] = useState(layer);
+  if (prevLayer !== layer) {
+    setPrevLayer(layer);
+    setSelected(null);
+    setCropping(false);
+  }
   const { grid } = useSettings();
   const isDm = campaign.me.role === "dm";
+  // Only things on the active layer respond to clicks; the rest are scenery.
+  const onLayer = (hidden: boolean | undefined) =>
+    layer === "gm" ? !!hidden : layer === "tokens" ? !hidden : false;
   const meId = campaign.me.userId;
   const removeToken = useMutation(api.tokens.remove);
   const canControl = (t: Token) =>
     isDm || t.ownerId === meId || t.controllers.includes(meId);
   const selectedIds = selected?.kind === "tokens" ? selected.ids : [];
-  const selectedDrawings = selected?.kind === "tokens" ? (selected.drawings ?? []) : [];
-  const canDeleteDrawing = (d: { userId: Id<"users"> }) => isDm || d.userId === meId;
+  const selectedDrawings =
+    selected?.kind === "tokens" ? (selected.drawings ?? []) : [];
+  const canDeleteDrawing = (d: { userId: Id<"users"> }) =>
+    isDm || d.userId === meId;
   // One selection holds tokens and drawings together.
   const select = (ids: Id<"tokens">[], drawingIds: Id<"drawings">[]) =>
-    setSelected(ids.length || drawingIds.length ? { kind: "tokens", ids, drawings: drawingIds } : null);
+    setSelected(
+      ids.length || drawingIds.length
+        ? { kind: "tokens", ids, drawings: drawingIds }
+        : null,
+    );
 
   // Keys: Backspace/Delete removes the selected tokens, Escape clears the selection,
   // holding Space turns a drag into panning. Ignored while typing.
@@ -646,6 +750,11 @@ function Board({
     if (e.button !== 0) return;
     if (tool === "measure") return measureStart(e);
     if (tool === "draw") return drawStart(e);
+    // On the Map layer, clicking empty space deselects and dragging pans (no dead marquee).
+    if (layer === "map") {
+      setSelected(null);
+      return panStart(e);
+    }
     // Windows-style selection box: tokens it touches get selected; Shift adds to the selection.
     const adding = e.shiftKey || e.ctrlKey || e.metaKey;
     const keep = adding ? selectedIds : [];
@@ -671,6 +780,7 @@ function Board({
           const sz = (tk.size ?? 1) * CELL;
           return (
             canControl(tk) &&
+            onLayer(tk.hidden) &&
             tk.x * CELL < r &&
             tk.x * CELL + sz > l &&
             tk.y * CELL < b &&
@@ -681,10 +791,20 @@ function Board({
       const hitDrawings = (drawings ?? [])
         .filter((d) => {
           const bx = bounds(d.points, d.width);
-          return canDeleteDrawing(d) && bx.l < r && bx.r > l && bx.t < b && bx.b > t;
+          return (
+            canDeleteDrawing(d) &&
+            onLayer(d.hidden) &&
+            bx.l < r &&
+            bx.r > l &&
+            bx.t < b &&
+            bx.b > t
+          );
         })
         .map((d) => d._id);
-      select([...new Set([...keep, ...hit])], [...new Set([...keepDrawings, ...hitDrawings])]);
+      select(
+        [...new Set([...keep, ...hit])],
+        [...new Set([...keepDrawings, ...hitDrawings])],
+      );
     };
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", end);
@@ -711,10 +831,14 @@ function Board({
       if (kind !== "free" && points.length < 4) return; // a click with a shape tool draws nothing
       void addDrawing({
         campaignId,
+        hidden: layer === "gm",
         kind,
         points,
         color: settings.drawColor,
-        fill: kind === "rect" || kind === "ellipse" ? settings.drawFill || undefined : undefined,
+        fill:
+          kind === "rect" || kind === "ellipse"
+            ? settings.drawFill || undefined
+            : undefined,
         width: settings.drawWidth,
       });
     };
@@ -790,18 +914,34 @@ function Board({
     if (e.button !== 0 || space.current) return;
     e.stopPropagation();
     if (e.shiftKey || e.ctrlKey || e.metaKey) {
-      select(selectedIds, selectedDrawings.includes(id) ? selectedDrawings.filter((x) => x !== id) : [...selectedDrawings, id]);
+      select(
+        selectedIds,
+        selectedDrawings.includes(id)
+          ? selectedDrawings.filter((x) => x !== id)
+          : [...selectedDrawings, id],
+      );
       return;
     }
     const inSelection = selectedDrawings.includes(id);
     const groupDrawings = inSelection ? selectedDrawings : [id];
-    const group = inSelection ? (tokens ?? []).filter((x) => selectedIds.includes(x._id) && canControl(x)) : [];
+    const group = inSelection
+      ? (tokens ?? []).filter(
+          (x) => selectedIds.includes(x._id) && canControl(x),
+        )
+      : [];
     if (!inSelection) select([], [id]);
     const snap = group.length > 0; // keep drawings lined up with the tokens they move with
     dragBoard(
       e,
       view.s,
-      (dx, dy) => setDrag({ ids: [...group.map((g) => g._id), ...groupDrawings], dx, dy, grow: 0, snap }),
+      (dx, dy) =>
+        setDrag({
+          ids: [...group.map((g) => g._id), ...groupDrawings],
+          dx,
+          dy,
+          grow: 0,
+          snap,
+        }),
       (dx, dy) => {
         setDrag(null);
         const sx = Math.round(dx / CELL);
@@ -809,13 +949,26 @@ function Board({
         const [ox, oy] = snap ? [sx * CELL, sy * CELL] : [dx, dy];
         if (!ox && !oy) return;
         void moveDrawings({ drawingIds: groupDrawings, dx: ox, dy: oy });
-        if (group.length) void moveMany({ moves: group.map((g) => ({ tokenId: g._id, x: g.x + sx, y: g.y + sy })) });
+        if (group.length)
+          void moveMany({
+            moves: group.map((g) => ({
+              tokenId: g._id,
+              x: g.x + sx,
+              y: g.y + sy,
+            })),
+          });
       },
     );
   };
 
   const tokenDown = (e: React.PointerEvent, t: Token) => {
-    if (e.button !== 0 || space.current || tool !== "select") return; // let the board pan or measure
+    if (
+      e.button !== 0 ||
+      space.current ||
+      tool !== "select" ||
+      !onLayer(t.hidden)
+    )
+      return; // let the board pan or measure
     e.stopPropagation();
     // Shift/Ctrl/Cmd-click adds or removes one token, like a file manager.
     if (e.shiftKey || e.ctrlKey || e.metaKey) {
@@ -866,7 +1019,13 @@ function Board({
       view.s,
       (dx, dy) => {
         last = { dx, dy };
-        setDrag({ ids: [...group.map((g) => g._id), ...groupDrawings], dx, dy, grow: 0, snap: true });
+        setDrag({
+          ids: [...group.map((g) => g._id), ...groupDrawings],
+          dx,
+          dy,
+          grow: 0,
+          snap: true,
+        });
       },
       (dx, dy) => {
         removeEventListener("mousedown", waypoint, true);
@@ -877,7 +1036,12 @@ function Board({
         const sx = Math.round(dx / CELL);
         const sy = Math.round(dy / CELL);
         if (!sx && !sy) return;
-        if (groupDrawings.length) void moveDrawings({ drawingIds: groupDrawings, dx: sx * CELL, dy: sy * CELL });
+        if (groupDrawings.length)
+          void moveDrawings({
+            drawingIds: groupDrawings,
+            dx: sx * CELL,
+            dy: sy * CELL,
+          });
         // One write per drop, not per mouse move: keeps the free tier's 1M calls/month far away.
         if (group.length === 1)
           void move({ tokenId: t._id, x: t.x + sx, y: t.y + sy });
@@ -1018,6 +1182,7 @@ function Board({
   // (Not onDoubleClick: the pan's pointer capture sends the click to the board instead.)
   const lastPress = useRef<{ id: string; at: number } | null>(null);
   const lockedDown = (e: React.PointerEvent, id: Id<"images">) => {
+    if (e.button !== 0 || space.current || tool !== "select") return;
     const now = e.timeStamp;
     if (lastPress.current?.id === id && now - lastPress.current.at < 400) {
       e.stopPropagation();
@@ -1033,14 +1198,94 @@ function Board({
     ) as Id<"characters">;
     if (!characterId) return;
     e.preventDefault();
+    if (layer === "map") onSwitchToTokens?.();
     const r = ref.current!.getBoundingClientRect();
     const x = Math.floor((e.clientX - r.left - view.x) / (CELL * view.s));
     const y = Math.floor((e.clientY - r.top - view.y) / (CELL * view.s));
-    void addToken({ campaignId, name: "", characterId, x, y });
+    void addToken({
+      campaignId,
+      name: "",
+      characterId,
+      x,
+      y,
+      hidden: layer === "gm",
+    });
   };
 
   const handle =
     "absolute -right-2 -bottom-2 size-4 cursor-nwse-resize rounded-[4px] border-2 border-deep bg-accent";
+
+  const renderDrawing = (d: Doc<"drawings">) => {
+    const path = drawPath(d.kind, d.points);
+    const mineToDelete = canDeleteDrawing(d);
+    const isSel = selectedDrawings.includes(d._id);
+    const moving = drag?.ids.includes(d._id) ? drag : null;
+    const off = moving
+      ? moving.snap
+        ? [
+            Math.round(moving.dx / CELL) * CELL,
+            Math.round(moving.dy / CELL) * CELL,
+          ]
+        : [moving.dx, moving.dy]
+      : null;
+    return (
+      <g
+        key={d._id}
+        transform={off ? `translate(${off[0]} ${off[1]})` : undefined}
+        opacity={d.hidden ? 0.5 : undefined}
+      >
+        {isSel && (
+          <path
+            d={path}
+            fill="none"
+            stroke="#3b82f6"
+            strokeOpacity={0.6}
+            strokeWidth={d.width + 8 / view.s}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+        <path
+          d={path}
+          fill={d.fill ?? "none"}
+          stroke={d.color}
+          strokeWidth={d.width}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {mineToDelete && tool === "select" && onLayer(d.hidden) && (
+          <path
+            d={path}
+            fill={d.fill ? "transparent" : "none"}
+            stroke="transparent"
+            strokeWidth={Math.max(d.width, 14 / view.s)}
+            className="pointer-events-auto cursor-pointer"
+            style={{
+              pointerEvents: d.fill ? "visiblePainted" : "stroke",
+            }}
+            onPointerDown={(e) => drawingDown(e, d._id)}
+          />
+        )}
+      </g>
+    );
+  };
+
+  const renderInk = (gm: boolean) =>
+    ink && (layer === "gm") === gm ? (
+      <path
+        d={drawPath(ink.kind, ink.points)}
+        fill={
+          (ink.kind === "rect" || ink.kind === "ellipse") && settings.drawFill
+            ? settings.drawFill
+            : "none"
+        }
+        stroke={settings.drawColor}
+        strokeWidth={settings.drawWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        opacity={gm ? 0.5 : undefined}
+      />
+    ) : null;
 
   return (
     <div
@@ -1084,7 +1329,8 @@ function Board({
           const b = live?.box ?? i;
           const c = live?.crop ?? i.crop ?? FULL;
           const isSel = selected?.kind === "image" && selected.id === i._id;
-          const editable = isDm && !i.locked;
+          const mapLayer = isDm && layer === "map";
+          const editable = mapLayer && !i.locked;
           // Locked images let drags pan the map; double-click selects them to unlock.
           return (
             <div
@@ -1092,11 +1338,11 @@ function Board({
               onPointerDown={
                 editable
                   ? (e) => imageDown(e, i)
-                  : isDm
+                  : mapLayer
                     ? (e) => lockedDown(e, i._id)
                     : undefined
               }
-              className={`absolute ${editable ? "cursor-move" : isDm ? "" : "pointer-events-none"} ${isSel ? "outline-2 outline-accent" : ""}`}
+              className={`absolute ${editable ? "cursor-move" : mapLayer ? "" : "pointer-events-none"} ${isSel ? "outline-2 outline-accent" : ""}`}
               style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
             >
               <div className="absolute inset-0 overflow-hidden">
@@ -1144,48 +1390,14 @@ function Board({
             backgroundSize: `${CELL}px ${CELL}px`,
           }}
         />
-        {/* Drawings sit over the grid and under tokens. Only ones you may delete are clickable. */}
-        <svg className="pointer-events-none absolute inset-0 size-full overflow-visible">
-          {drawings?.map((d) => {
-            const path = drawPath(d.kind, d.points);
-            const mineToDelete = canDeleteDrawing(d);
-            const isSel = selectedDrawings.includes(d._id);
-            const moving = drag?.ids.includes(d._id) ? drag : null;
-            const off = moving
-              ? moving.snap
-                ? [Math.round(moving.dx / CELL) * CELL, Math.round(moving.dy / CELL) * CELL]
-                : [moving.dx, moving.dy]
-              : null;
-            return (
-              <g key={d._id} transform={off ? `translate(${off[0]} ${off[1]})` : undefined}>
-                {isSel && (
-                  <path d={path} fill="none" stroke="#3b82f6" strokeOpacity={0.6} strokeWidth={d.width + 8 / view.s} strokeLinecap="round" strokeLinejoin="round" />
-                )}
-                <path d={path} fill={d.fill ?? "none"} stroke={d.color} strokeWidth={d.width} strokeLinecap="round" strokeLinejoin="round" />
-                {mineToDelete && tool === "select" && (
-                  <path
-                    d={path}
-                    fill={d.fill ? "transparent" : "none"}
-                    stroke="transparent"
-                    strokeWidth={Math.max(d.width, 14 / view.s)}
-                    className="pointer-events-auto cursor-pointer"
-                    style={{ pointerEvents: d.fill ? "visiblePainted" : "stroke" }}
-                    onPointerDown={(e) => drawingDown(e, d._id)}
-                  />
-                )}
-              </g>
-            );
-          })}
-          {ink && (
-            <path
-              d={drawPath(ink.kind, ink.points)}
-              fill={(ink.kind === "rect" || ink.kind === "ellipse") && settings.drawFill ? settings.drawFill : "none"}
-              stroke={settings.drawColor}
-              strokeWidth={settings.drawWidth}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          )}
+        {/* Drawings sit over the grid and under their layer's tokens: GM layer below token layer. */}
+        <svg className="pointer-events-none absolute inset-0 z-[4] size-full overflow-visible">
+          {drawings?.filter((d) => d.hidden).map(renderDrawing)}
+          {renderInk(true)}
+        </svg>
+        <svg className="pointer-events-none absolute inset-0 z-[8] size-full overflow-visible">
+          {drawings?.filter((d) => !d.hidden).map(renderDrawing)}
+          {renderInk(false)}
         </svg>
         {tokens?.map((t) => {
           const d = drag?.ids.includes(t._id) ? drag : null;
@@ -1196,7 +1408,7 @@ function Board({
             <div
               key={t._id}
               onPointerDown={(e) => tokenDown(e, t)}
-              className={`group absolute grid place-items-center p-1 ${mine ? "cursor-move" : "cursor-default"} ${d ? "z-20" : "z-10"}`}
+              className={`group absolute grid place-items-center p-1 ${onLayer(t.hidden) ? "" : "pointer-events-none"} ${mine ? "cursor-move" : "cursor-default"} ${d ? "z-20" : isSel ? "z-[15]" : t.hidden ? "z-[5]" : "z-10"}`}
               style={{
                 width: px,
                 height: px,
@@ -1230,7 +1442,7 @@ function Board({
                 className={`pointer-events-none absolute top-full mt-1 rounded-[6px] bg-deep/90 px-2 py-0.5 text-[16px] whitespace-nowrap transition-opacity ${isSel || d ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
               >
                 {t.name}
-                {t.hidden && <span className="text-fg3"> · hidden</span>}
+                {t.hidden && <span className="text-fg3"> · GM</span>}
               </span>
               {mine && isSel && selectedIds.length === 1 && (
                 <div
@@ -1390,34 +1602,62 @@ function Board({
             (t) => selectedIds.includes(t._id) && canControl(t),
           )}
           drawingIds={selectedDrawings}
+          onGm={layer === "gm"}
           isDm={isDm}
           onDone={() => setSelected(null)}
         />
       )}
-      {selectedDrawings.length === 1 && !selectedIds.length && (
-        <div className="pointer-events-none absolute inset-x-0 top-3 z-40 flex justify-center">
-          <div
-            className="hud pointer-events-auto flex items-center gap-1 rounded-[12px] border border-line bg-card/95 p-1 backdrop-blur-sm"
-            onPointerDown={(e) => e.stopPropagation()}
-          >
-            <span className="px-3 text-[13px] text-fg2">
-              Drawing by{" "}
-              {campaign.members.find((m) => m.userId === drawings?.find((d) => d._id === selectedDrawings[0])?.userId)?.name ?? "someone"}
-            </span>
-            <Button
-              variant="danger"
-              size="sm"
-              onClick={() => {
-                void removeDrawing({ drawingId: selectedDrawings[0] });
-                setSelected(null);
-              }}
-            >
-              <Trash2 size={16} strokeWidth={1.5} />
-              Delete
-            </Button>
-          </div>
-        </div>
-      )}
+      {selectedDrawings.length === 1 &&
+        !selectedIds.length &&
+        (() => {
+          const d = drawings?.find((x) => x._id === selectedDrawings[0]);
+          if (!d) return null;
+          return (
+            <div className="pointer-events-none absolute inset-x-0 top-3 z-40 flex justify-center">
+              <div
+                className="hud pointer-events-auto flex items-center gap-1 rounded-[12px] border border-line bg-card/95 p-1 backdrop-blur-sm"
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <span className="px-3 text-[13px] text-fg2">
+                  Drawing by{" "}
+                  {campaign.members.find((m) => m.userId === d.userId)?.name ??
+                    "someone"}
+                </span>
+                {isDm && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      void setDrawingsHidden({
+                        drawingIds: selectedDrawings,
+                        hidden: !d.hidden,
+                      });
+                      setSelected(null);
+                    }}
+                  >
+                    {d.hidden ? (
+                      <Eye size={16} strokeWidth={1.5} />
+                    ) : (
+                      <EyeOff size={16} strokeWidth={1.5} />
+                    )}
+                    {d.hidden ? "Move to token layer" : "Move to GM layer"}
+                  </Button>
+                )}
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => {
+                    void removeDrawing({ drawingId: selectedDrawings[0] });
+                    setSelected(null);
+                  }}
+                >
+                  <Trash2 size={16} strokeWidth={1.5} />
+                  Delete
+                </Button>
+              </div>
+            </div>
+          );
+        })()}
       {selected?.kind === "image" && isDm && images && (
         <ImageActions
           image={images.find((i) => i._id === selected.id)}
@@ -1511,11 +1751,13 @@ function initials(name: string) {
 function GroupActions({
   tokens,
   drawingIds,
+  onGm,
   isDm,
   onDone,
 }: {
   tokens: Token[];
   drawingIds: Id<"drawings">[];
+  onGm: boolean;
   isDm: boolean;
   onDone: () => void;
 }) {
@@ -1523,7 +1765,9 @@ function GroupActions({
   const removeDrawing = useMutation(api.drawings.remove);
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
   const setHidden = useMutation(api.tokens.setHidden);
-  const allHidden = tokens.every((t) => t.hidden);
+  const setDrawingsHidden = useMutation(api.drawings.setHidden);
+  // Everything in one selection shares a layer (selection never crosses layers).
+  const allHidden = tokens.length ? tokens.every((t) => t.hidden) : !!onGm;
   return (
     <div className="pointer-events-none absolute inset-x-0 top-3 z-40 flex justify-center">
       <div
@@ -1531,18 +1775,24 @@ function GroupActions({
         onPointerDown={(e) => e.stopPropagation()}
       >
         <span className="px-3 text-[13px] font-medium tabular-nums">
-          {[tokens.length && plural(tokens.length, "token"), drawingIds.length && plural(drawingIds.length, "drawing")]
+          {[
+            tokens.length && plural(tokens.length, "token"),
+            drawingIds.length && plural(drawingIds.length, "drawing"),
+          ]
             .filter(Boolean)
             .join(" · ")}{" "}
           selected
         </span>
-        {isDm && tokens.length > 0 && (
+        {isDm && (
           <Button
             variant="ghost"
             size="sm"
             onClick={() => {
               for (const t of tokens)
                 void setHidden({ tokenId: t._id, hidden: !allHidden });
+              if (drawingIds.length)
+                void setDrawingsHidden({ drawingIds, hidden: !allHidden });
+              onDone();
             }}
           >
             {allHidden ? (
@@ -1550,7 +1800,7 @@ function GroupActions({
             ) : (
               <EyeOff size={16} strokeWidth={1.5} />
             )}
-            {allHidden ? "Show to players" : "Hide from players"}
+            {allHidden ? "Move to token layer" : "Move to GM layer"}
           </Button>
         )}
         <Button
@@ -1631,16 +1881,17 @@ function TokenActions({
           <Button
             variant="ghost"
             size="sm"
-            onClick={() =>
-              void setHidden({ tokenId: token._id, hidden: !token.hidden })
-            }
+            onClick={() => {
+              void setHidden({ tokenId: token._id, hidden: !token.hidden });
+              onDone();
+            }}
           >
             {token.hidden ? (
               <Eye size={16} strokeWidth={1.5} />
             ) : (
               <EyeOff size={16} strokeWidth={1.5} />
             )}
-            {token.hidden ? "Show to players" : "Hide from players"}
+            {token.hidden ? "Move to token layer" : "Move to GM layer"}
           </Button>
         )}
         <Button
@@ -1856,7 +2107,7 @@ function PlayerPills({
   }, [open]);
 
   return (
-    <ul className="hud absolute bottom-3 left-3 flex max-w-[calc(100%-24px)] flex-wrap gap-1">
+    <ul className="flex flex-wrap gap-1">
       {members.map((m) => {
         const canKick = isDm && m.role !== "dm";
         const body = (
