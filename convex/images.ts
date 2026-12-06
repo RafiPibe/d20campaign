@@ -60,11 +60,28 @@ async function loadForDm(ctx: MutationCtx, imageId: Id<"images">) {
   return image;
 }
 
+const cropArg = v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() });
+
 export const update = mutation({
-  args: { imageId: v.id("images"), ...box },
-  handler: async (ctx, { imageId, ...rest }) => {
+  args: { imageId: v.id("images"), ...box, crop: v.optional(cropArg) },
+  handler: async (ctx, { imageId, crop, ...rest }) => {
+    const image = await loadForDm(ctx, imageId);
+    if (image.locked) throw new ConvexError("Unlock the image first");
+    const c01 = (n: number) => Math.min(1, Math.max(0, n));
+    await ctx.db.patch("images", imageId, {
+      ...clampBox(rest),
+      ...(crop && {
+        crop: { x: c01(crop.x), y: c01(crop.y), w: Math.max(0.02, c01(crop.w)), h: Math.max(0.02, c01(crop.h)) },
+      }),
+    });
+  },
+});
+
+export const setLocked = mutation({
+  args: { imageId: v.id("images"), locked: v.boolean() },
+  handler: async (ctx, { imageId, locked }) => {
     await loadForDm(ctx, imageId);
-    await ctx.db.patch("images", imageId, clampBox(rest));
+    await ctx.db.patch("images", imageId, { locked });
   },
 });
 

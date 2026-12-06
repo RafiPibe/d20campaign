@@ -5,10 +5,10 @@ import { fit } from "./fit";
 const MAX_SIDE = 4096;
 const QUALITY = 0.85;
 
-export async function compressImage(file: File) {
+export async function compressImage(file: File, maxSide = MAX_SIDE) {
   const bitmap = await createImageBitmap(file);
   const { width: srcW, height: srcH } = bitmap;
-  const { w, h } = fit(srcW, srcH, MAX_SIDE);
+  const { w, h } = fit(srcW, srcH, maxSide);
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;

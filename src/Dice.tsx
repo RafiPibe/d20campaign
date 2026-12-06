@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type DiceBox from "@3d-dice/dice-box-threejs";
 import type { Doc } from "../convex/_generated/dataModel";
 import { notation } from "./rolls";
+import { getSettings } from "./settings";
 
 type Message = Doc<"messages">;
 
@@ -30,16 +31,15 @@ export function DiceTray({ message, onDone }: { message: Message | null; onDone:
   useEffect(() => {
     if (!message || played.current === message._id) return;
     played.current = message._id;
+    // Hidden tabs pause animation frames and reduced motion asks for none: show the card at once.
+    if (document.hidden || !getSettings().dice3d || matchMedia("(prefers-reduced-motion: reduce)").matches) return onDone();
     const finish = () => {
       clearTimeout(safety);
-      if (played.current !== message._id) return;
-      onDone();
+      if (played.current === message._id) onDone();
     };
-    // Hidden tabs pause animation frames and reduced motion asks for none: show the card at once.
-    if (document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return finish();
     const safety = setTimeout(finish, 8000);
     box.current ??= import("@3d-dice/dice-box-threejs").then(async ({ default: Box }) => {
-      const b = new Box("#dice-tray", CONFIG);
+      const b = new Box("#dice-tray", { ...CONFIG, shadows: !getSettings().lowFx });
       await b.initialize();
       return b;
     });

@@ -14,6 +14,7 @@ import type { Id } from "../convex/_generated/dataModel";
 import { Table } from "./Table";
 import { Button, Field, Logo } from "./ui";
 import { errorText } from "./errors";
+import { useSettings } from "./settings";
 
 // Route lives in the hash: "#/c/<campaignId>" opens a table, anything else is the lobby.
 function useCampaignRoute() {
@@ -29,6 +30,8 @@ function useCampaignRoute() {
 
 export default function App() {
   const [campaignId, open] = useCampaignRoute();
+  const { lowFx } = useSettings();
+  useEffect(() => void document.documentElement.classList.toggle("lowfx", lowFx), [lowFx]);
   return (
     <>
       <AuthLoading>

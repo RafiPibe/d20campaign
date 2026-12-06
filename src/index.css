@@ -44,3 +44,13 @@ body {
     transform: translateY(6px);
   }
 }
+
+/* Settings → Reduce effects: no blur, shadows or motion. */
+.lowfx *,
+.lowfx *::before,
+.lowfx *::after {
+  backdrop-filter: none !important;
+  box-shadow: none !important;
+  transition: none !important;
+  animation: none !important;
+}

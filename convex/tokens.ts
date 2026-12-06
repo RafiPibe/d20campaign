@@ -11,7 +11,19 @@ export const list = query({
       .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
       .take(500);
     // Hidden tokens never leave the server for players.
-    return me.role === "dm" ? tokens : tokens.filter((t) => !t.hidden);
+    const visible = me.role === "dm" ? tokens : tokens.filter((t) => !t.hidden);
+    // Character tokens take their live name, picture and controllers from the character.
+    return await Promise.all(
+      visible.map(async (t) => {
+        const c = t.characterId ? await ctx.db.get("characters", t.characterId) : null;
+        return {
+          ...t,
+          name: c?.name ?? t.name,
+          controllers: c?.controllers ?? [],
+          imageUrl: c?.imageId ? await ctx.storage.getUrl(c.imageId) : null,
+        };
+      }),
+    );
   },
 });
 
@@ -22,9 +34,12 @@ export const add = mutation({
     x: v.number(),
     y: v.number(),
     ownerId: v.optional(v.id("users")),
+    characterId: v.optional(v.id("characters")),
   },
   handler: async (ctx, args) => {
-    const me = await requireMember(ctx, args.campaignId);
+    const me = await requireMember(ctx, args.campaignId, args.characterId ? "dm" : undefined);
+    const character = args.characterId ? await ctx.db.get("characters", args.characterId) : null;
+    if (args.characterId && character?.campaignId !== args.campaignId) throw new ConvexError("That character isn't in this campaign");
     // Players can only place their own token; the DM can place anything for anyone.
     const ownerId = me.role === "dm" ? args.ownerId : me.userId;
     const owner = ownerId
@@ -36,7 +51,15 @@ export const add = mutation({
           .unique()
       : null;
     if (ownerId && !owner) throw new ConvexError("That player isn't in this campaign");
-    const name = args.name.trim().slice(0, 40) || owner?.name || "Token";
+    const firstController = character?.controllers[0]
+      ? await ctx.db
+          .query("members")
+          .withIndex("by_campaignId_and_userId", (q) =>
+            q.eq("campaignId", args.campaignId).eq("userId", character.controllers[0]),
+          )
+          .unique()
+      : null;
+    const name = character?.name ?? (args.name.trim().slice(0, 40) || owner?.name || "Token");
     // Step right until the square is free, so new tokens never hide each other.
     const taken = new Set(
       (
@@ -52,11 +75,12 @@ export const add = mutation({
     return await ctx.db.insert("tokens", {
       campaignId: args.campaignId,
       name,
-      color: owner?.color ?? "#8a847a",
+      color: owner?.color ?? firstController?.color ?? "#8a847a",
       x,
       y,
       ownerId,
       hidden: false,
+      ...(character && { characterId: character._id }),
     });
   },
 });
@@ -69,7 +93,9 @@ async function loadOwned(
   const token = await ctx.db.get("tokens", tokenId);
   if (!token) throw new ConvexError("Token is gone");
   const me = await requireMember(ctx, token.campaignId, dmOnly ? "dm" : undefined);
-  if (me.role !== "dm" && token.ownerId !== me.userId) throw new ConvexError("Not your token");
+  const character = token.characterId ? await ctx.db.get("characters", token.characterId) : null;
+  const controls = token.ownerId === me.userId || !!character?.controllers.includes(me.userId);
+  if (me.role !== "dm" && !controls) throw new ConvexError("Not your token");
   return token;
 }
 

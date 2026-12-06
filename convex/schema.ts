@@ -40,6 +40,15 @@ export default defineSchema({
     ownerId: v.optional(v.id("users")),
     hidden: v.boolean(),
     size: v.optional(v.number()), // width/height in grid squares, default 1; only the DM changes it
+    characterId: v.optional(v.id("characters")), // dropped from the character list: picture, name, controllers come from it
+  }).index("by_campaignId", ["campaignId"]),
+  // The DM's character list. Controllers are the players allowed to move its tokens.
+  characters: defineTable({
+    campaignId: v.id("campaigns"),
+    name: v.string(),
+    folder: v.optional(v.string()),
+    imageId: v.optional(v.id("_storage")),
+    controllers: v.array(v.id("users")),
   }).index("by_campaignId", ["campaignId"]),
   // Map layer: pictures the DM places, moves and resizes. Position and size in board pixels.
   images: defineTable({
@@ -49,6 +58,8 @@ export default defineSchema({
     y: v.number(),
     w: v.number(),
     h: v.number(),
+    locked: v.optional(v.boolean()), // can't be moved or resized until unlocked
+    crop: v.optional(v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() })), // visible part, fractions 0..1
   }).index("by_campaignId", ["campaignId"]),
   messages: defineTable({
     campaignId: v.id("campaigns"),

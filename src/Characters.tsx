@@ -1,0 +1,246 @@
+import { useMutation, useQuery } from "convex/react";
+import { useState } from "react";
+import { ChevronDown, Folder, ImageUp, Plus, Trash2 } from "lucide-react";
+import { api } from "../convex/_generated/api";
+import type { Id } from "../convex/_generated/dataModel";
+import { compressImage } from "./compress";
+import { errorText } from "./errors";
+import { Button, Field } from "./ui";
+
+export const CHARACTER_DRAG = "application/x-d20-character";
+
+type Member = { userId: Id<"users">; name: string; role: "dm" | "player"; color: string };
+
+export function Characters({ campaignId, isDm, members }: { campaignId: Id<"campaigns">; isDm: boolean; members: Member[] }) {
+  const characters = useQuery(api.characters.list, { campaignId });
+  const create = useMutation(api.characters.create);
+  const [open, setOpen] = useState<Id<"characters"> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  if (characters === undefined) return <p className="p-4 text-[13px] text-fg3">Loading</p>;
+
+  const folders = [...new Set(characters.map((c) => c.folder ?? ""))].sort((a, b) => (a === "" ? -1 : b === "" ? 1 : a.localeCompare(b)));
+  const folderNames = folders.filter(Boolean);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {isDm && (
+        <div className="flex items-center gap-2 border-b border-line p-3">
+          <Button
+            size="sm"
+            onClick={() => {
+              setError(null);
+              create({ campaignId, name: "New character" }).then(setOpen, (e) => setError(errorText(e)));
+            }}
+          >
+            <Plus size={16} strokeWidth={1.5} />
+            New character
+          </Button>
+          <p className="text-[12px] text-fg3">Drag onto the map to place</p>
+        </div>
+      )}
+      {error && <p className="px-4 pt-3 text-[13px] text-neg">{error}</p>}
+      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+        {characters.length === 0 && (
+          <p className="px-2 py-1 text-[13px] text-fg3">
+            {isDm ? "No characters yet. Add your party and the monsters they'll meet" : "The DM hasn't given you a character yet"}
+          </p>
+        )}
+        {folders.map((folder) => {
+          const list = characters.filter((c) => (c.folder ?? "") === folder).sort((a, b) => a.name.localeCompare(b.name));
+          const rows = list.map((c) => (
+            <CharacterRow
+              key={c._id}
+              c={c}
+              isDm={isDm}
+              members={members}
+              folderNames={folderNames}
+              open={open === c._id}
+              onToggle={() => setOpen(open === c._id ? null : c._id)}
+            />
+          ));
+          if (!folder) return <div key="">{rows}</div>;
+          return (
+            <details key={folder} open className="group/folder mt-2">
+              <summary className="flex h-8 cursor-pointer list-none items-center gap-2 rounded-[8px] px-2 text-[13px] text-fg2 hover:bg-raised">
+                <ChevronDown size={14} strokeWidth={1.5} className="-rotate-90 transition-transform group-open/folder:rotate-0" />
+                <Folder size={14} strokeWidth={1.5} />
+                <span className="flex-1 truncate">{folder}</span>
+                <span className="text-[12px] text-fg3 tabular-nums">{list.length}</span>
+              </summary>
+              <div className="ml-4">{rows}</div>
+            </details>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+type Character = NonNullable<ReturnType<typeof useQuery<typeof api.characters.list>>>[number];
+
+function Avatar({ c, size = 32 }: { c: Character; size?: number }) {
+  return c.imageUrl ? (
+    <img src={c.imageUrl} alt="" className="shrink-0 rounded-full object-cover" style={{ width: size, height: size }} />
+  ) : (
+    <span className="grid shrink-0 place-items-center rounded-full bg-raised text-[12px] font-semibold text-fg2" style={{ width: size, height: size }}>
+      {c.name.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
+function CharacterRow({
+  c,
+  isDm,
+  members,
+  folderNames,
+  open,
+  onToggle,
+}: {
+  c: Character;
+  isDm: boolean;
+  members: Member[];
+  folderNames: string[];
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const controllerNames = members.filter((m) => c.controllers.includes(m.userId)).map((m) => m.name);
+  return (
+    <div className={`rounded-[10px] ${open ? "bg-card" : ""}`}>
+      <button
+        draggable={isDm}
+        onDragStart={(e) => {
+          e.dataTransfer.setData(CHARACTER_DRAG, c._id);
+          e.dataTransfer.effectAllowed = "copy";
+        }}
+        onClick={onToggle}
+        aria-expanded={open}
+        className={`flex h-12 w-full items-center gap-3 rounded-[10px] px-2 text-left transition-colors hover:bg-raised ${isDm ? "cursor-grab" : ""}`}
+      >
+        <Avatar c={c} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[14px]">{c.name}</span>
+          <span className="block truncate text-[12px] text-fg3">{controllerNames.join(", ") || "DM only"}</span>
+        </span>
+      </button>
+      {open && isDm && <CharacterEditor c={c} members={members} folderNames={folderNames} />}
+    </div>
+  );
+}
+
+function CharacterEditor({ c, members, folderNames }: { c: Character; members: Member[]; folderNames: string[] }) {
+  // Optimistic, so ticking a controller responds instantly.
+  const update = useMutation(api.characters.update).withOptimisticUpdate((store, { characterId, ...patch }) => {
+    const list = store.getQuery(api.characters.list, { campaignId: c.campaignId });
+    if (list)
+      store.setQuery(
+        api.characters.list,
+        { campaignId: c.campaignId },
+        list.map((x) => (x._id === characterId ? { ...x, ...patch, folder: patch.folder === "" ? undefined : (patch.folder ?? x.folder) } : x)),
+      );
+  });
+  const getUrl = useMutation(api.characters.generateUploadUrl);
+  const setImage = useMutation(api.characters.setImage);
+  const remove = useMutation(api.characters.remove);
+  const [name, setName] = useState(c.name);
+  const [folder, setFolder] = useState(c.folder ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const save = (patch: Parameters<typeof update>[0]) => void update(patch).catch((e) => setError(errorText(e)));
+  const players = members.filter((m) => m.role === "player");
+
+  return (
+    <div className="flex flex-col gap-3 px-2 pt-1 pb-3">
+      <div className="flex items-center gap-3">
+        <Avatar c={c} size={56} />
+        <label className={`inline-flex h-8 cursor-pointer items-center gap-2 rounded-[8px] border border-line bg-raised px-3 text-[13px] transition-colors hover:border-line-strong ${busy ? "pointer-events-none opacity-60" : ""}`}>
+          <ImageUp size={14} strokeWidth={1.5} />
+          {busy ? "Uploading" : c.imageUrl ? "Change picture" : "Add picture"}
+          <input
+            type="file"
+            accept="image/*"
+            className="sr-only"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              setBusy(true);
+              setError(null);
+              (async () => {
+                // Token art is small on the grid; 512 px is plenty and stays light.
+                const { blob } = await compressImage(file, 512);
+                const res = await fetch(await getUrl({ campaignId: c.campaignId }), {
+                  method: "POST",
+                  headers: { "Content-Type": blob.type },
+                  body: blob,
+                });
+                if (!res.ok) throw new Error("Upload failed");
+                const { storageId } = await res.json();
+                await setImage({ characterId: c._id, storageId });
+              })()
+                .catch((err) => setError(errorText(err)))
+                .finally(() => setBusy(false));
+            }}
+          />
+        </label>
+      </div>
+      <Field label="Name">
+        <input
+          value={name}
+          maxLength={40}
+          onChange={(e) => setName(e.target.value)}
+          onBlur={() => name !== c.name && save({ characterId: c._id, name })}
+          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        />
+      </Field>
+      <Field label="Folder">
+        <input
+          value={folder}
+          maxLength={40}
+          list={`folders-${c._id}`}
+          placeholder="e.g. Party, Goblins"
+          onChange={(e) => setFolder(e.target.value)}
+          onBlur={() => folder !== (c.folder ?? "") && save({ characterId: c._id, folder })}
+          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+        />
+      </Field>
+      <datalist id={`folders-${c._id}`}>
+        {folderNames.map((f) => (
+          <option key={f} value={f} />
+        ))}
+      </datalist>
+      <fieldset className="flex flex-col gap-1">
+        <legend className="mb-1 text-[13px] text-fg2">Controlled by</legend>
+        {players.length === 0 && <p className="text-[12px] text-fg3">No players have joined yet</p>}
+        {players.map((m) => (
+          <label key={m.userId} className="flex h-8 cursor-pointer items-center gap-2 rounded-[8px] px-1 text-[14px] hover:bg-raised">
+            <input
+              type="checkbox"
+              className="size-4 accent-[var(--color-accent)]"
+              checked={c.controllers.includes(m.userId)}
+              onChange={(e) =>
+                save({
+                  characterId: c._id,
+                  controllers: e.target.checked ? [...c.controllers, m.userId] : c.controllers.filter((id) => id !== m.userId),
+                })
+              }
+            />
+            <span className="size-2 rounded-full" style={{ background: m.color }} />
+            {m.name}
+          </label>
+        ))}
+      </fieldset>
+      {error && <p className="text-[13px] text-neg">{error}</p>}
+      <Button
+        variant="danger"
+        size="sm"
+        className="self-start"
+        onClick={() => {
+          if (confirm(`Delete ${c.name}? Their tokens leave the map too.`)) void remove({ characterId: c._id });
+        }}
+      >
+        <Trash2 size={16} strokeWidth={1.5} />
+        Delete character
+      </Button>
+    </div>
+  );
+}

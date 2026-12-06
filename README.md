@@ -21,6 +21,10 @@ node --test tests/*.ts   # dice parser tests
 
 The DM adds map images from the left rail (compressed in the browser to 4096 px WebP before upload), then drags and resizes them on the grid. The DM can also resize tokens.
 
+Selected map images can be locked (drags then pan the map; a quick double press selects it again) or cropped from their edges.
+
+The right sidebar has three tabs: Chat, Characters (the DM's character list with folders, pictures and who controls each one; drag a character onto the map to place its token) and Settings (display name, 3D dice, reduced effects, grid lines; saved per browser).
+
 The dice roller on the left rail sends the same rolls with one click. New rolls tumble as 3D dice on the map (d4 to d20) and land on the server's result before the card appears in chat.
 
 ## Who sees what
