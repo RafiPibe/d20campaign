@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "convex/react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Copy,
@@ -10,7 +10,6 @@ import {
   Minus,
   Plus,
   Trash2,
-  UserPlus,
   Dices,
   Lock,
   LockOpen,
@@ -58,7 +57,7 @@ export function Table({
   const campaign = useCampaign(campaignId);
   const images = useQuery(api.images.list, { campaignId });
   const rolls = useRollQueue(campaignId);
-  const [panel, setPanel] = useState<"dice" | "token" | "map" | "measure" | null>(null);
+  const [panel, setPanel] = useState<"dice" | "map" | "measure" | null>(null);
   const [view, setView] = useState({ x: 48, y: 48, s: 0.8 });
   const [side, setSide] = useState<"chat" | "characters" | "settings">("chat");
   const [tool, setTool] = useState<Tool>("select");
@@ -112,11 +111,6 @@ export function Table({
       y: (r.height - rows * CELL * s) / 2,
     });
   };
-  // Center of the visible map, in grid cells, for placing new tokens.
-  const center = () => ({
-    x: Math.floor((innerWidth / 2 - 48 - view.x) / (CELL * view.s)),
-    y: Math.floor((innerHeight / 2 - view.y) / (CELL * view.s)),
-  });
 
   return (
     <div
@@ -161,15 +155,6 @@ export function Table({
         </RailButton>
         {isDm && (
           <RailButton
-            label="Add token"
-            active={panel === "token"}
-            onClick={() => setPanel(panel === "token" ? null : "token")}
-          >
-            <UserPlus size={18} strokeWidth={1.5} />
-          </RailButton>
-        )}
-        {isDm && (
-          <RailButton
             label="Map images"
             active={panel === "map"}
             onClick={() => setPanel(panel === "map" ? null : "map")}
@@ -205,16 +190,6 @@ export function Table({
         {panel === "dice" && (
           <Popover onClose={() => setPanel(null)}>
             <DiceRoller campaignId={campaignId} />
-          </Popover>
-        )}
-        {panel === "token" && isDm && (
-          <Popover onClose={() => setPanel(null)}>
-            <AddToken
-              campaignId={campaignId}
-              campaign={campaign}
-              at={center}
-              onDone={() => setPanel(null)}
-            />
           </Popover>
         )}
         {panel === "map" && (
@@ -1320,64 +1295,6 @@ function TokenActions({
         Remove
       </Button>
     </div>
-  );
-}
-
-function AddToken({
-  campaignId,
-  campaign,
-  at,
-  onDone,
-}: {
-  campaignId: Id<"campaigns">;
-  campaign: Campaign;
-  at: () => { x: number; y: number };
-  onDone: () => void;
-}) {
-  const add = useMutation(api.tokens.add);
-  const isDm = campaign.me.role === "dm";
-  const [name, setName] = useState(isDm ? "" : campaign.me.name);
-  const [owner, setOwner] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  return (
-    <form
-      className="flex flex-col gap-3"
-      onSubmit={(e: FormEvent) => {
-        e.preventDefault();
-        const ownerId = (owner || undefined) as Id<"users"> | undefined;
-        add({ campaignId, name, ownerId, ...at() }).then(onDone, (err) =>
-          setError(errorText(err)),
-        );
-      }}
-    >
-      <h2 className="font-medium">Add a token</h2>
-      <Field label="Name">
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Goblin archer"
-          autoFocus
-        />
-      </Field>
-      {isDm && (
-        <Field label="Controlled by">
-          <select value={owner} onChange={(e) => setOwner(e.target.value)}>
-            <option value="">DM only</option>
-            {campaign.members
-              .filter((m) => m.role === "player")
-              .map((m) => (
-                <option key={m.userId} value={m.userId}>
-                  {m.name}
-                </option>
-              ))}
-          </select>
-        </Field>
-      )}
-      {error && <p className="text-[13px] text-neg">{error}</p>}
-      <Button type="submit" variant="primary">
-        Place in view
-      </Button>
-    </form>
   );
 }
 
