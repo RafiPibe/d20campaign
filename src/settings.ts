@@ -14,7 +14,7 @@ export type Settings = {
   measureFade: "instant" | "linger";
   coneAngle: number;
   coneEnd: "flat" | "rounded";
-  hudScale: number; // 0.75..1.5
+  hudScale: number; // 0.5..1.5
 };
 const KEY = "d20campaign.settings";
 const DEFAULTS: Settings = { dice3d: true, lowFx: false, grid: true, sideWidth: 340, sideCollapsed: false, theme: "dark",

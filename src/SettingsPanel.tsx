@@ -82,7 +82,7 @@ export function SettingsPanel({ campaign, onDeleted }: { campaign: CampaignInfo;
           </span>
           <input
             type="range"
-            min={0.75}
+            min={0.5}
             max={1.5}
             step={0.05}
             value={settings.hudScale}
