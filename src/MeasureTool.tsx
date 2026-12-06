@@ -116,9 +116,6 @@ export function MeasurePanel() {
         options={[["instant", "Instant"], ["linger", "Linger"]] as const}
         onChange={(v) => setSettings({ measureFade: v })}
       />
-      <p className="text-[12px] text-fg3">
-        Drag on the map to measure. On a line, right-click while dragging to add a turn. Linger keeps the shape until the next one. 1 square = 5 ft
-      </p>
     </div>
   );
 }
