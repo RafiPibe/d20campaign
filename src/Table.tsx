@@ -37,6 +37,7 @@ import { CHARACTER_DRAG, Characters } from "./Characters";
 import { SettingsPanel } from "./SettingsPanel";
 import { setSettings, useSettings } from "./settings";
 import { cropEdge, FULL, type Crop, type Edge } from "./crop";
+import { cumulativeSquares, FT_PER_SQ } from "./measure";
 
 const CELL = 70; // px per grid square at zoom 1
 
@@ -451,6 +452,13 @@ function Board({
   // Selection box while dragging on empty map, in board pixels.
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const space = useRef(false);
+  // Measuring line for the token being dragged; right-click mid-drag adds waypoints (in grid cells).
+  const [ruler, setRuler] = useState<{
+    tokenId: Id<"tokens">;
+    start: { x: number; y: number };
+    size: number;
+    waypoints: { x: number; y: number }[];
+  } | null>(null);
   const [preview, setPreview] = useState<{
     id: Id<"images">;
     box: Box;
@@ -617,11 +625,34 @@ function Board({
     if (!selectedIds.includes(t._id)) setSelected({ kind: "tokens", ids: [t._id] });
     const group = (tokens ?? []).filter((x) => groupIds.includes(x._id) && canControl(x));
     if (!group.length) return;
+    setRuler({ tokenId: t._id, start: { x: t.x, y: t.y }, size: t.size ?? 1, waypoints: [] });
+    let last = { dx: 0, dy: 0 };
+    // A second button pressed while dragging arrives as mousedown, not pointerdown.
+    const waypoint = (m: MouseEvent) => {
+      if (m.button !== 2) return;
+      m.preventDefault();
+      const p = { x: t.x + Math.round(last.dx / CELL), y: t.y + Math.round(last.dy / CELL) };
+      setRuler((r) => {
+        if (!r) return r;
+        const prev = r.waypoints[r.waypoints.length - 1] ?? r.start;
+        return prev.x === p.x && prev.y === p.y ? r : { ...r, waypoints: [...r.waypoints, p] };
+      });
+    };
+    const noMenu = (m: Event) => m.preventDefault();
+    addEventListener("mousedown", waypoint, true);
+    addEventListener("contextmenu", noMenu, true);
     dragBoard(
       e,
       view.s,
-      (dx, dy) => setDrag({ ids: group.map((g) => g._id), dx, dy, grow: 0 }),
       (dx, dy) => {
+        last = { dx, dy };
+        setDrag({ ids: group.map((g) => g._id), dx, dy, grow: 0 });
+      },
+      (dx, dy) => {
+        removeEventListener("mousedown", waypoint, true);
+        // The menu event follows the right button's release; drop the blocker a tick later.
+        setTimeout(() => removeEventListener("contextmenu", noMenu, true), 0);
+        setRuler(null);
         setDrag(null);
         const sx = Math.round(dx / CELL);
         const sy = Math.round(dy / CELL);
@@ -732,7 +763,7 @@ function Board({
   return (
     <div
       ref={ref}
-      className="absolute inset-0 cursor-grab touch-none overflow-hidden bg-page active:cursor-grabbing"
+      className="absolute inset-0 cursor-grab touch-none overflow-hidden bg-page select-none active:cursor-grabbing"
       onPointerDown={boardDown}
       onContextMenu={(e) => e.preventDefault()}
       // Middle-click would start the browser's auto-scroll instead of panning.
@@ -882,6 +913,49 @@ function Board({
             </div>
           );
         })}
+        {ruler && drag?.ids.includes(ruler.tokenId) && (() => {
+          const sz = ruler.size * CELL;
+          const center = (c: { x: number; y: number }) => ({ x: c.x * CELL + sz / 2, y: c.y * CELL + sz / 2 });
+          const end = { x: ruler.start.x + Math.round(drag.dx / CELL), y: ruler.start.y + Math.round(drag.dy / CELL) };
+          const cum = cumulativeSquares([ruler.start, ...ruler.waypoints, end]);
+          const live = { x: ruler.start.x * CELL + drag.dx + sz / 2, y: ruler.start.y * CELL + drag.dy + sz / 2 };
+          const line = [...[ruler.start, ...ruler.waypoints].map(center), live];
+          const total = cum[cum.length - 1];
+          return (
+            <div className="pointer-events-none absolute inset-0 z-30">
+              <svg className="absolute inset-0 size-full overflow-visible">
+                <polyline
+                  points={line.map((p) => `${p.x},${p.y}`).join(" ")}
+                  fill="none"
+                  stroke="var(--color-accent)"
+                  strokeWidth={3}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  vectorEffect="non-scaling-stroke"
+                />
+              </svg>
+              {ruler.waypoints.map((w, i) => {
+                const c = center(w);
+                return (
+                  <span
+                    key={i}
+                    className="absolute grid h-6 min-w-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-accent bg-deep px-1 text-[11px] font-medium text-fg tabular-nums"
+                    style={{ left: c.x, top: c.y, scale: 1 / view.s }}
+                  >
+                    {cum[i + 1] * FT_PER_SQ}
+                  </span>
+                );
+              })}
+              <div
+                className="absolute flex origin-bottom -translate-x-1/2 -translate-y-full flex-col items-center rounded-[8px] border border-line bg-deep/95 px-2 py-1 leading-none"
+                style={{ left: live.x, top: live.y - sz / 2 - 6 / view.s, scale: 1 / view.s }}
+              >
+                <span className="text-[15px] font-semibold tabular-nums">{total * FT_PER_SQ} ft</span>
+                <span className="mt-0.5 text-[11px] text-fg2 tabular-nums">{total} sq</span>
+              </div>
+            </div>
+          );
+        })()}
         {marquee && (
           <div
             className="pointer-events-none absolute z-30 rounded-[2px]"
