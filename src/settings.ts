@@ -9,9 +9,15 @@ export type Settings = {
   sideWidth: number;
   sideCollapsed: boolean;
   theme: "dark" | "light";
+  measureShape: "line" | "square" | "circle" | "cone";
+  measureSnap: "center" | "corner" | "none";
+  measureFade: "instant" | "linger";
+  coneAngle: number;
+  coneEnd: "flat" | "rounded";
 };
 const KEY = "d20campaign.settings";
-const DEFAULTS: Settings = { dice3d: true, lowFx: false, grid: true, sideWidth: 340, sideCollapsed: false, theme: "dark" };
+const DEFAULTS: Settings = { dice3d: true, lowFx: false, grid: true, sideWidth: 340, sideCollapsed: false, theme: "dark",
+  measureShape: "line", measureSnap: "center", measureFade: "instant", coneAngle: 60, coneEnd: "flat" };
 
 function read(): Settings {
   try {

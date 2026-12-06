@@ -23,6 +23,7 @@ import {
   UserX,
   MousePointer2,
   Hand,
+  Ruler,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
@@ -38,6 +39,8 @@ import { SettingsPanel } from "./SettingsPanel";
 import { setSettings, useSettings } from "./settings";
 import { cropEdge, FULL, type Crop, type Edge } from "./crop";
 import { cumulativeSquares, FT_PER_SQ } from "./measure";
+import { MeasureOverlay, MeasurePanel, type Measurement } from "./MeasureTool";
+import { snapPoint } from "./shapes";
 
 const CELL = 70; // px per grid square at zoom 1
 
@@ -55,10 +58,10 @@ export function Table({
   const campaign = useCampaign(campaignId);
   const images = useQuery(api.images.list, { campaignId });
   const rolls = useRollQueue(campaignId);
-  const [panel, setPanel] = useState<"dice" | "token" | "map" | null>(null);
+  const [panel, setPanel] = useState<"dice" | "token" | "map" | "measure" | null>(null);
   const [view, setView] = useState({ x: 48, y: 48, s: 0.8 });
   const [side, setSide] = useState<"chat" | "characters" | "settings">("chat");
-  const [tool, setTool] = useState<"select" | "pan">("select");
+  const [tool, setTool] = useState<Tool>("select");
   const mapArea = useRef<HTMLDivElement>(null);
   const { sideWidth, sideCollapsed } = useSettings();
   const [dragWidth, setDragWidth] = useState<number | null>(null);
@@ -138,6 +141,16 @@ export function Table({
         <RailButton label="Pan the map (or hold Space, or drag with the right mouse button)" active={tool === "pan"} onClick={() => setTool("pan")}>
           <Hand size={18} strokeWidth={1.5} />
         </RailButton>
+        <RailButton
+          label="Measure (lines, squares, circles, cones)"
+          active={tool === "measure"}
+          onClick={() => {
+            setTool("measure");
+            setPanel(panel === "measure" ? null : "measure");
+          }}
+        >
+          <Ruler size={18} strokeWidth={1.5} />
+        </RailButton>
         <div className="my-2 h-px w-6 bg-line" />
         <RailButton
           label="Dice roller"
@@ -183,6 +196,11 @@ export function Table({
             <ImageUp size={16} strokeWidth={1.5} />
             Add map images
           </Button>
+        )}
+        {panel === "measure" && (
+          <Popover onClose={() => setPanel(null)}>
+            <MeasurePanel />
+          </Popover>
         )}
         {panel === "dice" && (
           <Popover onClose={() => setPanel(null)}>
@@ -366,6 +384,7 @@ type Token = Doc<"tokens"> & {
   controllers: Id<"users">[];
   imageUrl: string | null;
 };
+type Tool = "select" | "pan" | "measure";
 type Selection =
   | { kind: "tokens"; ids: Id<"tokens">[] }
   | { kind: "image"; id: Id<"images"> }
@@ -384,7 +403,7 @@ function Board({
   setView: React.Dispatch<
     React.SetStateAction<{ x: number; y: number; s: number }>
   >;
-  tool: "select" | "pan";
+  tool: Tool;
 }) {
   const tokens = useQuery(api.tokens.list, { campaignId });
   const images = useQuery(api.images.list, { campaignId });
@@ -452,6 +471,10 @@ function Board({
   // Selection box while dragging on empty map, in board pixels.
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const space = useRef(false);
+  const settings = useSettings();
+  // Measure tool: the shape being drawn, and the last one if Fade is set to Linger.
+  const [measuring, setMeasuring] = useState<Measurement | null>(null);
+  const [lingering, setLingering] = useState<Measurement | null>(null);
   // Hand cursor only while it means something: Hand tool, Space held, or mid-pan.
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [panning, setPanning] = useState(false);
@@ -571,6 +594,7 @@ function Board({
     const pan = e.button === 1 || e.button === 2 || space.current || tool === "pan";
     if (pan) return panStart(e);
     if (e.button !== 0) return;
+    if (tool === "measure") return measureStart(e);
     // Windows-style selection box: tokens it touches get selected; Shift adds to the selection.
     const keep = e.shiftKey || e.ctrlKey || e.metaKey ? selectedIds : [];
     if (!keep.length) setSelected(null);
@@ -602,6 +626,39 @@ function Board({
     el.addEventListener("pointerup", end);
   };
 
+  const measureStart = (e: React.PointerEvent) => {
+    const snap = (cx: number, cy: number) => snapPoint(toBoard(cx, cy), settings.measureSnap, CELL);
+    const start = snap(e.clientX, e.clientY);
+    let cur: Measurement = { start, end: start, waypoints: [] };
+    setLingering(null);
+    setMeasuring(cur);
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const move = (m: PointerEvent) => setMeasuring((cur = { ...cur, end: snap(m.clientX, m.clientY) }));
+    // Right-click while dragging a line adds a turn (it arrives as mousedown, not pointerdown).
+    const turn = (m: MouseEvent) => {
+      if (m.button !== 2) return;
+      m.preventDefault();
+      const last = cur.waypoints[cur.waypoints.length - 1] ?? cur.start;
+      if (settings.measureShape === "line" && (last.x !== cur.end.x || last.y !== cur.end.y))
+        setMeasuring((cur = { ...cur, waypoints: [...cur.waypoints, cur.end] }));
+    };
+    const noMenu = (m: Event) => m.preventDefault();
+    addEventListener("mousedown", turn, true);
+    addEventListener("contextmenu", noMenu, true);
+    const end = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", end);
+      removeEventListener("mousedown", turn, true);
+      setTimeout(() => removeEventListener("contextmenu", noMenu, true), 0);
+      setMeasuring(null);
+      const moved = cur.end.x !== cur.start.x || cur.end.y !== cur.start.y;
+      if (settings.measureFade === "linger" && moved) setLingering(cur);
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", end);
+  };
+
   const panStart = (e: React.PointerEvent) => {
     setPanning(true);
     const sx = e.clientX - view.x;
@@ -620,7 +677,7 @@ function Board({
   };
 
   const tokenDown = (e: React.PointerEvent, t: Token) => {
-    if (e.button !== 0 || space.current || tool === "pan") return; // let the board pan
+    if (e.button !== 0 || space.current || tool !== "select") return; // let the board pan or measure
     e.stopPropagation();
     // Shift/Ctrl/Cmd-click adds or removes one token, like a file manager.
     if (e.shiftKey || e.ctrlKey || e.metaKey) {
@@ -749,7 +806,7 @@ function Board({
   };
   const boxOf = (i: Img): Box => ({ x: i.x, y: i.y, w: i.w, h: i.h });
   const imageDown = (e: React.PointerEvent, i: Img) => {
-    if (e.button !== 0 || space.current || tool === "pan") return; // let the board pan
+    if (e.button !== 0 || space.current || tool !== "select") return; // let the board pan or measure
     setSelected({ kind: "image", id: i._id });
     imageDrag(e, i, (dx, dy) => ({
       box: { ...boxOf(i), x: i.x + dx, y: i.y + dy },
@@ -807,7 +864,7 @@ function Board({
   return (
     <div
       ref={ref}
-      className={`absolute inset-0 touch-none overflow-hidden bg-page select-none ${panning ? "cursor-grabbing" : tool === "pan" || spaceHeld ? "cursor-grab" : "cursor-default"}`}
+      className={`absolute inset-0 touch-none overflow-hidden bg-page select-none ${panning ? "cursor-grabbing" : tool === "pan" || spaceHeld ? "cursor-grab" : tool === "measure" ? "cursor-crosshair" : "cursor-default"}`}
       onPointerDown={boardDown}
       onContextMenu={(e) => e.preventDefault()}
       // Middle-click would start the browser's auto-scroll instead of panning.
@@ -1027,6 +1084,7 @@ function Board({
             </div>
           );
         })()}
+        {(measuring ?? lingering) && <MeasureOverlay m={(measuring ?? lingering)!} s={view.s} cell={CELL} />}
         {marquee && (
           <div
             className="pointer-events-none absolute z-30 rounded-[2px]"
