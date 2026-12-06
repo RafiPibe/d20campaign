@@ -38,6 +38,7 @@ export function Characters({ campaignId, isDm, members }: { campaignId: Id<"camp
           <p className="text-[12px] text-fg3">Drag onto the map to place</p>
         </div>
       )}
+      {!isDm && characters.length > 0 && <p className="border-b border-line px-4 py-3 text-[12px] text-fg3">Drag your character onto the map to place it</p>}
       {error && <p className="px-4 pt-3 text-[13px] text-neg">{error}</p>}
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {characters.length === 0 && (
@@ -107,14 +108,14 @@ function CharacterRow({
   return (
     <div className={`rounded-[10px] ${open ? "bg-card" : ""}`}>
       <button
-        draggable={isDm}
+        draggable
         onDragStart={(e) => {
           e.dataTransfer.setData(CHARACTER_DRAG, c._id);
           e.dataTransfer.effectAllowed = "copy";
         }}
         onClick={onToggle}
         aria-expanded={open}
-        className={`flex h-12 w-full items-center gap-3 rounded-[10px] px-2 text-left transition-colors hover:bg-raised ${isDm ? "cursor-grab" : ""}`}
+        className="flex h-12 w-full cursor-grab items-center gap-3 rounded-[10px] px-2 text-left transition-colors hover:bg-raised"
       >
         <Avatar c={c} />
         <span className="min-w-0 flex-1">

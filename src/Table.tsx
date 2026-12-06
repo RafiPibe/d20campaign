@@ -338,7 +338,7 @@ function Board({
       ref={ref}
       className="absolute inset-0 cursor-grab touch-none overflow-hidden bg-page active:cursor-grabbing"
       onPointerDown={panStart}
-      onDragOver={(e) => isDm && e.dataTransfer.types.includes(CHARACTER_DRAG) && e.preventDefault()}
+      onDragOver={(e) => e.dataTransfer.types.includes(CHARACTER_DRAG) && e.preventDefault()}
       onDrop={onDrop}
     >
       <div

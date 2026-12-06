@@ -37,9 +37,24 @@ export const add = mutation({
     characterId: v.optional(v.id("characters")),
   },
   handler: async (ctx, args) => {
-    const me = await requireMember(ctx, args.campaignId, args.characterId ? "dm" : undefined);
+    const me = await requireMember(ctx, args.campaignId);
     const character = args.characterId ? await ctx.db.get("characters", args.characterId) : null;
     if (args.characterId && character?.campaignId !== args.campaignId) throw new ConvexError("That character isn't in this campaign");
+    // Players may place only characters the DM assigned to them, and get one token each:
+    // dragging the character in again moves that token. The DM can place copies (a pack of goblins).
+    if (character && me.role !== "dm") {
+      if (!character.controllers.includes(me.userId)) throw new ConvexError("That character isn't yours");
+      const existing = (
+        await ctx.db
+          .query("tokens")
+          .withIndex("by_campaignId", (q) => q.eq("campaignId", args.campaignId))
+          .take(500)
+      ).find((t) => t.characterId === character._id);
+      if (existing) {
+        await ctx.db.patch("tokens", existing._id, { x: Math.max(0, Math.round(args.x)), y: Math.max(0, Math.round(args.y)) });
+        return existing._id;
+      }
+    }
     // Players can only place their own token; the DM can place anything for anyone.
     const ownerId = me.role === "dm" ? args.ownerId : me.userId;
     const owner = ownerId
