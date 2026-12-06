@@ -15,7 +15,7 @@ export const rollValidator = v.object({
 });
 
 export default defineSchema({
-  users: defineTable({}),
+  users: defineTable({ name: v.optional(v.string()) }), // public display name
   campaigns: defineTable({
     name: v.string(),
     joinCode: v.string(),

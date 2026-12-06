@@ -1,17 +1,14 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx } from "./_generated/server";
-import { components } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { requireMember, requireUser } from "./access";
+import { displayName } from "./users";
 
 // Player colors, assigned in join order.
 const COLORS = ["#d9a35b", "#6fa8c7", "#c76f6f", "#7fb07a", "#b48ac7", "#c7a96f", "#6fc7b5", "#c78a6f"];
 
-async function username(ctx: MutationCtx, userId: Id<"users">) {
-  return (
-    (await ctx.runQuery(components.authUsername.public.getUsername, { userId })) ?? "Adventurer"
-  );
-}
+const username = async (ctx: MutationCtx, userId: Id<"users">) =>
+  (await displayName(ctx, userId)) ?? "Adventurer";
 
 export const mine = query({
   args: {},

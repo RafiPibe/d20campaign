@@ -7,7 +7,7 @@ A virtual tabletop for D&D on Convex (free tier): accounts, campaigns with DM an
 ```sh
 npm install
 npm run dev          # Convex backend + Vite on http://localhost:5173
-node --test tests/   # dice parser tests
+node --test tests/*.ts   # dice parser tests
 ```
 
 `npm run dev` asks you to log in to Convex or start a local deployment. To put it on Convex's free cloud tier, run `npx convex login`, then `npx convex dev` again.

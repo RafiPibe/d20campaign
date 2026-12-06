@@ -7,6 +7,7 @@ import {
   useSignInWithUsernamePassword,
   useSignUpWithUsernamePassword,
 } from "@convex-dev/auth/methods/username-password/react";
+import { useOauth, useSignInWithGoogle } from "@convex-dev/auth/methods/google/react";
 import { useEffect, useState } from "react";
 import { ChevronRight, LogOut } from "lucide-react";
 import { api } from "../convex/_generated/api";
@@ -38,13 +39,47 @@ export default function App() {
         <SignIn />
       </Unauthenticated>
       <Authenticated>
-        {campaignId ? (
-          <Table key={campaignId} campaignId={campaignId} onLeave={() => open(null)} />
-        ) : (
-          <Lobby onOpen={open} />
-        )}
+        <NameGate>
+          {campaignId ? (
+            <Table key={campaignId} campaignId={campaignId} onLeave={() => open(null)} />
+          ) : (
+            <Lobby onOpen={open} />
+          )}
+        </NameGate>
       </Authenticated>
     </>
+  );
+}
+
+// Google accounts (and old email-as-username accounts) pick a public name once.
+function NameGate({ children }: { children: React.ReactNode }) {
+  const me = useQuery(api.users.me);
+  const setName = useMutation(api.users.setName);
+  const [name, setValue] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  if (me === undefined) return <div className="grid h-dvh place-items-center text-fg3">Loading</div>;
+  if (!me.needsName) return children;
+  return (
+    <main className="grid min-h-dvh place-items-center px-4">
+      <form
+        className="flex w-full max-w-90 flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setError(null);
+          setName({ name }).catch((err) => setError(errorText(err)));
+        }}
+      >
+        <Logo />
+        <h1 className="mt-10 mb-2 font-serif text-[40px] leading-[1.08] tracking-[-0.01em]">What should the table call you</h1>
+        <Field label="Username, shown to other players">
+          <input value={name} onChange={(e) => setValue(e.target.value)} placeholder="e.g. pibe" maxLength={24} autoFocus required />
+        </Field>
+        {error && <p className="text-[13px] text-neg">{error}</p>}
+        <Button type="submit" variant="primary" size="lg" className="mt-2">
+          Continue
+        </Button>
+      </form>
+    </main>
   );
 }
 
@@ -52,6 +87,18 @@ function SignIn() {
   const { signIn, pending: a } = useSignInWithUsernamePassword(api.auth);
   const { signUp, pending: b } = useSignUpWithUsernamePassword(api.auth);
   const pending = a || b;
+  const { signIn: google } = useSignInWithGoogle(api.auth);
+  const { flowError } = useOauth();
+  const [googleStartError, setGoogleStartError] = useState<string | null>(null);
+  const googleError =
+    googleStartError ??
+    (flowError === null
+      ? null
+      : flowError.error === "ACCESS_DENIED"
+        ? "Google sign-in was cancelled"
+        : flowError.error === "EXPIRED"
+          ? "That sign-in took too long, try again"
+          : "Google sign-in failed, try again");
   const [flow, setFlow] = useState<"signIn" | "signUp">("signIn");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -67,8 +114,29 @@ function SignIn() {
         <p className="mt-3 text-[15px] leading-[22px] text-fg2">
           Run campaigns with a shared map, live tokens and dice everyone can trust
         </p>
+        <Button
+          variant="primary"
+          size="lg"
+          className="mt-8 w-full"
+          disabled={pending}
+          onClick={() => {
+            setGoogleStartError(null);
+            void google().then((r) => {
+              if (r.status === "error") setGoogleStartError("Couldn't reach Google, try again");
+            });
+          }}
+        >
+          <GoogleMark />
+          Continue with Google
+        </Button>
+        {googleError && <p className="mt-3 text-[13px] text-neg">{googleError}</p>}
+        <div className="mt-8 flex items-center gap-3 text-[12px] text-fg3">
+          <span className="h-px flex-1 bg-line" />
+          or with a username
+          <span className="h-px flex-1 bg-line" />
+        </div>
         <form
-          className="mt-8 flex flex-col gap-3"
+          className="mt-6 flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault();
             setError(null);
@@ -246,5 +314,16 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
       </div>
       {error && <p className="mt-4 text-[13px] text-neg">{error}</p>}
     </main>
+  );
+}
+
+function GoogleMark() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 48 48" aria-hidden>
+      <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.6l6.7-6.7C35.6 2.4 30.2 0 24 0 14.6 0 6.6 5.4 2.7 13.3l7.8 6C12.4 13.6 17.7 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 6.9l7.5 5.8c4.4-4 6.8-10 6.8-17.2z" />
+      <path fill="#FBBC05" d="M10.5 28.7c-.5-1.4-.8-3-.8-4.7s.3-3.2.8-4.7l-7.8-6C1 16.6 0 20.2 0 24s1 7.4 2.7 10.7l7.8-6z" />
+      <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.8-5.8l-7.5-5.8c-2.1 1.4-4.8 2.3-8.3 2.3-6.3 0-11.6-4.1-13.5-9.8l-7.8 6C6.6 42.6 14.6 48 24 48z" />
+    </svg>
   );
 }
