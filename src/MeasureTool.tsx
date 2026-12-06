@@ -1,9 +1,16 @@
 import { Circle, Minus, Square, Triangle } from "lucide-react";
-import { setSettings, useSettings } from "./settings";
+import { setSettings, useSettings, type Settings } from "./settings";
 import { conePath, fmtFt, legFeet, reach, type Snap } from "./shapes";
 
 export type P = { x: number; y: number };
-export type Measurement = { start: P; end: P; waypoints: P[] };
+// Each measurement keeps the options it was drawn with, so a lingering cone stays a cone
+// when the panel is switched to another shape.
+export type Measurement = {
+  start: P;
+  end: P;
+  waypoints: P[];
+  opts: Pick<Settings, "measureShape" | "measureSnap" | "coneAngle" | "coneEnd">;
+};
 
 const SHAPES = [
   ["line", "Line", Minus],
@@ -127,7 +134,7 @@ function arrow(from: P, tip: P, s: number) {
 }
 
 export function MeasureOverlay({ m, s, cell }: { m: Measurement; s: number; cell: number }) {
-  const set = useSettings();
+  const set = m.opts;
   const snap: Snap = set.measureSnap;
   const stroke = { stroke: "var(--color-accent)", strokeWidth: 3, vectorEffect: "non-scaling-stroke" as const, strokeLinejoin: "round" as const, strokeLinecap: "round" as const };
   const area = { ...stroke, fill: "var(--color-accent)", fillOpacity: 0.18 };
@@ -167,11 +174,18 @@ export function MeasureOverlay({ m, s, cell }: { m: Measurement; s: number; cell
   }
 
   if (set.measureShape === "square") {
-    const x = Math.min(m.start.x, m.end.x), y = Math.min(m.start.y, m.end.y);
-    const w = Math.abs(m.end.x - m.start.x), h = Math.abs(m.end.y - m.start.y);
-    const ft = (px: number) => fmtFt(snap === "none" ? (px / cell) * 5 : Math.round(px / cell) * 5).replace(" ft", "");
-    shape = <rect x={x} y={y} width={w} height={h} {...area} />;
-    label = <Tag at={at} s={s} big={`${ft(w)} × ${ft(h)} ft`} small="square" />;
+    // From the centre outward, like the circle: half the side is how far you dragged.
+    // Center snap covers whole squares around the start square, so the edges sit on grid lines.
+    const d = Math.max(Math.abs(m.end.x - m.start.x), Math.abs(m.end.y - m.start.y));
+    const half = snap === "none" ? d : Math.round(d / cell) * cell + (snap === "center" ? cell / 2 : 0);
+    const side = fmtFt(((2 * half) / cell) * 5);
+    shape = (
+      <>
+        <rect x={m.start.x - half} y={m.start.y - half} width={2 * half} height={2 * half} {...area} />
+        <line x1={m.start.x} y1={m.start.y} x2={m.end.x} y2={m.end.y} {...stroke} strokeDasharray="6 6" />
+      </>
+    );
+    label = <Tag at={at} s={s} big={side} small="square" />;
   } else {
     const r = reach(m.start, m.end, snap, cell);
     const ft = fmtFt(snap === "none" ? (r / cell) * 5 : Math.round(r / cell) * 5);

@@ -629,7 +629,8 @@ function Board({
   const measureStart = (e: React.PointerEvent) => {
     const snap = (cx: number, cy: number) => snapPoint(toBoard(cx, cy), settings.measureSnap, CELL);
     const start = snap(e.clientX, e.clientY);
-    let cur: Measurement = { start, end: start, waypoints: [] };
+    const { measureShape, measureSnap, coneAngle, coneEnd } = settings;
+    let cur: Measurement = { start, end: start, waypoints: [], opts: { measureShape, measureSnap, coneAngle, coneEnd } };
     setLingering(null);
     setMeasuring(cur);
     const el = e.currentTarget as HTMLElement;
