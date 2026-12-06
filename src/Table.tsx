@@ -134,13 +134,15 @@ export function Table({
         >
           <Dices size={18} strokeWidth={1.5} />
         </RailButton>
-        <RailButton
-          label="Add token"
-          active={panel === "token"}
-          onClick={() => setPanel(panel === "token" ? null : "token")}
-        >
-          <UserPlus size={18} strokeWidth={1.5} />
-        </RailButton>
+        {isDm && (
+          <RailButton
+            label="Add token"
+            active={panel === "token"}
+            onClick={() => setPanel(panel === "token" ? null : "token")}
+          >
+            <UserPlus size={18} strokeWidth={1.5} />
+          </RailButton>
+        )}
         {isDm && (
           <RailButton
             label="Map images"
@@ -174,7 +176,7 @@ export function Table({
             <DiceRoller campaignId={campaignId} />
           </Popover>
         )}
-        {panel === "token" && (
+        {panel === "token" && isDm && (
           <Popover onClose={() => setPanel(null)}>
             <AddToken
               campaignId={campaignId}

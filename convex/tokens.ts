@@ -40,6 +40,8 @@ export const add = mutation({
     const me = await requireMember(ctx, args.campaignId);
     const character = args.characterId ? await ctx.db.get("characters", args.characterId) : null;
     if (args.characterId && character?.campaignId !== args.campaignId) throw new ConvexError("That character isn't in this campaign");
+    // Free-form tokens are the DM's tool; players only place characters assigned to them.
+    if (!character && me.role !== "dm") throw new ConvexError("Only the DM can add tokens");
     // Players may place only characters the DM assigned to them, and get one token each:
     // dragging the character in again moves that token. The DM can place copies (a pack of goblins).
     if (character && me.role !== "dm") {
