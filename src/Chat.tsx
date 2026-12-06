@@ -4,6 +4,7 @@ import { EyeOff } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import { errorText } from "./errors";
+import { suggest } from "./suggest";
 
 const QUICK_DICE = [4, 6, 8, 10, 12, 20, 100];
 
@@ -13,6 +14,16 @@ export function Chat({ campaignId, hidden }: { campaignId: Id<"campaigns">; hidd
   const send = useMutation(api.messages.send);
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Autocomplete: commands after "/", player names after "/w ".
+  const campaign = useQuery(api.campaigns.get, { campaignId });
+  const names = campaign?.members.filter((m) => m.userId !== campaign.me.userId).map((m) => m.name) ?? [];
+  const [active, setActive] = useState(0);
+  const [dismissed, setDismissed] = useState(false);
+  const options = dismissed ? [] : suggest(body, names);
+  const pick = (value: string) => {
+    setBody(value);
+    setActive(0);
+  };
   const scroller = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -52,16 +63,66 @@ export function Chat({ campaignId, hidden }: { campaignId: Id<"campaigns">; hidd
           ))}
         </div>
         <form
+          className="relative"
           onSubmit={(e) => {
             e.preventDefault();
-            submit(body);
+            if (options.length) pick(options[active % options.length].value);
+            else submit(body);
           }}
         >
+          {options.length > 0 && (
+            <ul
+              id="chat-suggestions"
+              role="listbox"
+              aria-label="Suggestions"
+              className="absolute right-0 bottom-full left-0 mb-1 overflow-hidden rounded-[10px] border border-line bg-card p-1 shadow-[0_8px_24px_rgba(0,0,0,0.4)]"
+            >
+              {options.map((o, i) => (
+                <li
+                  key={o.value}
+                  id={`chat-suggestion-${i}`}
+                  role="option"
+                  aria-selected={i === active % options.length}
+                  // mousedown, not click, so the input keeps focus
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    pick(o.value);
+                  }}
+                  className={`flex h-8 cursor-pointer items-center gap-3 rounded-[6px] px-2 text-[13px] ${i === active % options.length ? "bg-raised text-fg" : "text-fg2"}`}
+                >
+                  <span className="font-medium">{o.label}</span>
+                  <span className="text-[12px] text-fg3">{o.hint}</span>
+                </li>
+              ))}
+            </ul>
+          )}
           <input
             value={body}
-            onChange={(e) => setBody(e.target.value)}
+            onChange={(e) => {
+              setBody(e.target.value);
+              setActive(0);
+              setDismissed(false);
+            }}
+            onKeyDown={(e) => {
+              if (!options.length) return;
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length);
+              } else if (e.key === "Tab") {
+                e.preventDefault();
+                pick(options[active % options.length].value);
+              } else if (e.key === "Escape") {
+                setDismissed(true);
+              }
+            }}
             placeholder="Message or /r 1d20+3"
             aria-label="Chat message"
+            role="combobox"
+            aria-expanded={options.length > 0}
+            aria-controls="chat-suggestions"
+            aria-autocomplete="list"
+            aria-activedescendant={options.length ? `chat-suggestion-${active % options.length}` : undefined}
+            autoComplete="off"
             className="h-10 w-full rounded-[10px] border border-line bg-raised px-3 text-fg outline-none transition-colors placeholder:text-fg3 focus:border-accent"
           />
         </form>
