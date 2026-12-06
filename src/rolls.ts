@@ -2,6 +2,7 @@ import { useQuery } from "convex/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
+import { getSettings } from "./settings";
 
 type Message = Doc<"messages">;
 type Roll = NonNullable<Message["roll"]>;
@@ -66,6 +67,10 @@ export function useRollQueue(campaignId: Id<"campaigns">) {
     }
     const fresh = messages.filter((m) => !seen.current!.has(m._id));
     fresh.forEach((m) => seen.current!.add(m._id));
+    if (getSettings().diceSound && fresh.some((m) => m.roll)) {
+      // Browsers may block audio until the viewer has interacted with the page; that's fine to skip.
+      new Audio("/dice-roll.mp3").play().catch(() => {});
+    }
     const rolls = fresh.filter((m) => m.roll && notation(m.roll));
     if (rolls.length) setQueue((q) => [...q, ...rolls]);
   }, [messages]);

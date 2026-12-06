@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 // and the page works the same when storage is blocked.
 export type Settings = {
   dice3d: boolean;
+  diceSound: boolean;
   lowFx: boolean;
   grid: boolean;
   sideWidth: number;
@@ -24,6 +25,7 @@ export type Settings = {
 const KEY = "d20campaign.settings";
 const DEFAULTS: Settings = {
   dice3d: true,
+  diceSound: true,
   lowFx: false,
   grid: true,
   sideWidth: 340,
