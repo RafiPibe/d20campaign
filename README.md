@@ -26,7 +26,7 @@ Selected map images can be locked (drags then pan the map; a quick double press 
 
 The right sidebar has three tabs: Chat, Characters (the DM's character list with folders, pictures and who controls each one; drag a character onto the map to place its token; players can place the characters assigned to them, one token each) and Settings (display name, dark/light theme, 3D dice, reduced effects, grid lines; saved per browser; plus Delete campaign for the DM, which asks you to type the campaign's name).
 
-Left rail tools: Select (left-drag draws a selection box), Pan (left-drag pans; middle/right-drag or Space pans in any tool) and Measure (line with right-click turns, square and circle drawn from the centre, cone at 40/60/90/custom degrees with flat or rounded end; snap to square centres, corners or none; fade instantly or linger until the next measurement). 1 square = 5 ft, diagonals count as one square.
+Left rail tools: Select (left-drag draws a selection box), Pan (left-drag pans; middle/right-drag or Space pans in any tool), Draw (freehand, line, rectangle, ellipse in any colour, fill and thickness; the DM deletes any drawing, players only their own) and Measure (line with right-click turns, square and circle drawn from the centre, cone at 40/60/90/custom degrees with flat or rounded end; snap to square centres, corners or none; fade instantly or linger until the next measurement). 1 square = 5 ft, diagonals count as one square.
 
 The dice roller on the left rail sends the same rolls with one click. New rolls tumble as 3D dice on the map (d4 to d20) and land on the server's result before the card appears in chat.
 

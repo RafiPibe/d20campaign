@@ -15,10 +15,15 @@ export type Settings = {
   coneAngle: number;
   coneEnd: "flat" | "rounded";
   hudScale: number; // 0.5..1.5
+  drawKind: "free" | "line" | "rect" | "ellipse";
+  drawColor: string;
+  drawFill: string; // "" = no fill
+  drawWidth: number;
 };
 const KEY = "d20campaign.settings";
 const DEFAULTS: Settings = { dice3d: true, lowFx: false, grid: true, sideWidth: 340, sideCollapsed: false, theme: "dark",
-  measureShape: "line", measureSnap: "center", measureFade: "instant", coneAngle: 60, coneEnd: "flat", hudScale: 1 };
+  measureShape: "line", measureSnap: "center", measureFade: "instant", coneAngle: 60, coneEnd: "flat", hudScale: 1,
+  drawKind: "free", drawColor: "#e5484d", drawFill: "", drawWidth: 6 };
 
 function read(): Settings {
   try {

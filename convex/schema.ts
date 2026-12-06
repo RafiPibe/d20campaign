@@ -63,6 +63,16 @@ export default defineSchema({
     locked: v.optional(v.boolean()), // can't be moved or resized until unlocked
     crop: v.optional(v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() })), // visible part, fractions 0..1
   }).index("by_campaignId", ["campaignId"]),
+  // Scribbles on the map. Anyone draws; the DM deletes any, players only their own.
+  drawings: defineTable({
+    campaignId: v.id("campaigns"),
+    userId: v.id("users"),
+    kind: v.union(v.literal("free"), v.literal("line"), v.literal("rect"), v.literal("ellipse")),
+    points: v.array(v.number()), // flat [x0, y0, x1, y1, ...] in board pixels
+    color: v.string(),
+    fill: v.optional(v.string()),
+    width: v.number(),
+  }).index("by_campaignId", ["campaignId"]),
   messages: defineTable({
     campaignId: v.id("campaigns"),
     userId: v.id("users"),

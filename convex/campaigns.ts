@@ -135,7 +135,7 @@ export const purge = internalMutation({
   args: { campaignId: v.id("campaigns") },
   handler: async (ctx, { campaignId }) => {
     let left = false;
-    for (const table of ["messages", "tokens", "images", "characters"] as const) {
+    for (const table of ["messages", "tokens", "images", "characters", "drawings"] as const) {
       const rows = await ctx.db
         .query(table)
         .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))

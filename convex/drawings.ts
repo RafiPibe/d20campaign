@@ -1,0 +1,75 @@
+import { ConvexError, v } from "convex/values";
+import { mutation, query } from "./_generated/server";
+import { requireMember } from "./access";
+
+const MAX_DRAWINGS = 500;
+const MAX_COORDS = 4000;
+const HEX = /^#[0-9a-f]{6}$/i;
+
+export const list = query({
+  args: { campaignId: v.id("campaigns") },
+  handler: async (ctx, { campaignId }) => {
+    await requireMember(ctx, campaignId);
+    return await ctx.db
+      .query("drawings")
+      .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+      .take(MAX_DRAWINGS);
+  },
+});
+
+export const add = mutation({
+  args: {
+    campaignId: v.id("campaigns"),
+    kind: v.union(v.literal("free"), v.literal("line"), v.literal("rect"), v.literal("ellipse")),
+    points: v.array(v.number()),
+    color: v.string(),
+    fill: v.optional(v.string()),
+    width: v.number(),
+  },
+  handler: async (ctx, { campaignId, kind, points, color, fill, width }) => {
+    const me = await requireMember(ctx, campaignId);
+    if (points.length < 2 || points.length % 2 || points.length > MAX_COORDS || !points.every(Number.isFinite))
+      throw new ConvexError("That drawing is too long");
+    if (!HEX.test(color) || (fill !== undefined && !HEX.test(fill))) throw new ConvexError("Pick a colour");
+    const count = (
+      await ctx.db
+        .query("drawings")
+        .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+        .take(MAX_DRAWINGS)
+    ).length;
+    if (count >= MAX_DRAWINGS) throw new ConvexError(`The map holds ${MAX_DRAWINGS} drawings. Clear some first`);
+    return await ctx.db.insert("drawings", {
+      campaignId,
+      userId: me.userId,
+      kind,
+      points: points.map((n) => Math.round(n * 10) / 10),
+      color,
+      fill,
+      width: Math.min(50, Math.max(1, width)),
+    });
+  },
+});
+
+export const remove = mutation({
+  args: { drawingId: v.id("drawings") },
+  handler: async (ctx, { drawingId }) => {
+    const d = await ctx.db.get("drawings", drawingId);
+    if (!d) return;
+    const me = await requireMember(ctx, d.campaignId);
+    if (me.role !== "dm" && d.userId !== me.userId) throw new ConvexError("You can only delete your own drawings");
+    await ctx.db.delete("drawings", drawingId);
+  },
+});
+
+// DM clears every drawing; a player clears only their own.
+export const clear = mutation({
+  args: { campaignId: v.id("campaigns") },
+  handler: async (ctx, { campaignId }) => {
+    const me = await requireMember(ctx, campaignId);
+    const all = await ctx.db
+      .query("drawings")
+      .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+      .take(MAX_DRAWINGS);
+    for (const d of all) if (me.role === "dm" || d.userId === me.userId) await ctx.db.delete("drawings", d._id);
+  },
+});

@@ -23,6 +23,7 @@ import {
   MousePointer2,
   Hand,
   Ruler,
+  Brush,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
@@ -40,6 +41,8 @@ import { cropEdge, FULL, type Crop, type Edge } from "./crop";
 import { cumulativeSquares, FT_PER_SQ } from "./measure";
 import { MeasureOverlay, MeasurePanel, type Measurement } from "./MeasureTool";
 import { snapPoint } from "./shapes";
+import { DrawPanel } from "./DrawTool";
+import { drawPath, thin, type DrawKind } from "./draw";
 
 const CELL = 70; // px per grid square at zoom 1
 
@@ -57,7 +60,7 @@ export function Table({
   const campaign = useCampaign(campaignId);
   const images = useQuery(api.images.list, { campaignId });
   const rolls = useRollQueue(campaignId);
-  const [panel, setPanel] = useState<"dice" | "map" | "measure" | null>(null);
+  const [panel, setPanel] = useState<"dice" | "map" | "measure" | "draw" | null>(null);
   const [view, setView] = useState({ x: 48, y: 48, s: 0.8 });
   const [side, setSide] = useState<"chat" | "characters" | "settings">("chat");
   const [tool, setTool] = useState<Tool>("select");
@@ -153,6 +156,16 @@ export function Table({
         >
           <Ruler size={18} strokeWidth={1.5} />
         </RailButton>
+        <RailButton
+          label="Draw on the map"
+          active={tool === "draw"}
+          onClick={() => {
+            setTool("draw");
+            setPanel(panel === "draw" ? null : "draw");
+          }}
+        >
+          <Brush size={18} strokeWidth={1.5} />
+        </RailButton>
         <div className="my-2 h-px w-6 bg-line" />
         <RailButton
           label="Dice roller"
@@ -189,6 +202,11 @@ export function Table({
             <ImageUp size={16} strokeWidth={1.5} />
             Add map images
           </Button>
+        )}
+        {panel === "draw" && (
+          <Popover onClose={() => setPanel(null)}>
+            <DrawPanel campaignId={campaignId} isDm={isDm} />
+          </Popover>
         )}
         {panel === "measure" && (
           <Popover onClose={() => setPanel(null)}>
@@ -376,10 +394,11 @@ type Token = Doc<"tokens"> & {
   controllers: Id<"users">[];
   imageUrl: string | null;
 };
-type Tool = "select" | "pan" | "measure";
+type Tool = "select" | "pan" | "measure" | "draw";
 type Selection =
   | { kind: "tokens"; ids: Id<"tokens">[] }
   | { kind: "image"; id: Id<"images"> }
+  | { kind: "drawing"; id: Id<"drawings"> }
   | null;
 
 function Board({
@@ -471,6 +490,11 @@ function Board({
   const settings = useSettings();
   // Measure tool: the shape being drawn, and the last one if Fade is set to Linger.
   const [measuring, setMeasuring] = useState<Measurement | null>(null);
+  const drawings = useQuery(api.drawings.list, { campaignId });
+  const addDrawing = useMutation(api.drawings.add);
+  const removeDrawing = useMutation(api.drawings.remove);
+  // The stroke being drawn right now (only on this screen until the pen lifts).
+  const [ink, setInk] = useState<{ kind: DrawKind; points: number[] } | null>(null);
   const [lingering, setLingering] = useState<Measurement | null>(null);
   // Hand cursor only while it means something: Hand tool, Space held, or mid-pan.
   const [spaceHeld, setSpaceHeld] = useState(false);
@@ -514,6 +538,10 @@ function Board({
         if (!e.repeat) setSpaceHeld(true);
         e.preventDefault();
       } else if (e.key === "Escape") {
+        setSelected(null);
+      } else if ((e.key === "Delete" || e.key === "Backspace") && selected?.kind === "drawing") {
+        e.preventDefault();
+        void removeDrawing({ drawingId: selected.id });
         setSelected(null);
       } else if (
         (e.key === "Delete" || e.key === "Backspace") &&
@@ -605,6 +633,7 @@ function Board({
     if (pan) return panStart(e);
     if (e.button !== 0) return;
     if (tool === "measure") return measureStart(e);
+    if (tool === "draw") return drawStart(e);
     // Windows-style selection box: tokens it touches get selected; Shift adds to the selection.
     const keep = e.shiftKey || e.ctrlKey || e.metaKey ? selectedIds : [];
     if (!keep.length) setSelected(null);
@@ -637,6 +666,38 @@ function Board({
         .map((tk) => tk._id);
       const ids = [...new Set([...keep, ...hit])];
       setSelected(ids.length ? { kind: "tokens", ids } : null);
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", end);
+  };
+
+  const drawStart = (e: React.PointerEvent) => {
+    const kind = settings.drawKind;
+    const a = toBoard(e.clientX, e.clientY);
+    let pts = [a.x, a.y];
+    setInk({ kind, points: pts });
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const move = (m: PointerEvent) => {
+      const b = toBoard(m.clientX, m.clientY);
+      // Freehand keeps the whole path; shapes only need where the drag started and is now.
+      pts = kind === "free" ? [...pts, b.x, b.y] : [a.x, a.y, b.x, b.y];
+      setInk({ kind, points: pts });
+    };
+    const end = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", end);
+      setInk(null);
+      const points = kind === "free" ? thin(pts, 3 / view.s) : pts;
+      if (kind !== "free" && points.length < 4) return; // a click with a shape tool draws nothing
+      void addDrawing({
+        campaignId,
+        kind,
+        points,
+        color: settings.drawColor,
+        fill: kind === "rect" || kind === "ellipse" ? settings.drawFill || undefined : undefined,
+        width: settings.drawWidth,
+      });
     };
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", end);
@@ -934,7 +995,7 @@ function Board({
   return (
     <div
       ref={ref}
-      className={`absolute inset-0 touch-none overflow-hidden bg-page select-none ${panning ? "cursor-grabbing" : tool === "pan" || spaceHeld ? "cursor-grab" : tool === "measure" ? "cursor-crosshair" : "cursor-default"}`}
+      className={`absolute inset-0 touch-none overflow-hidden bg-page select-none ${panning ? "cursor-grabbing" : tool === "pan" || spaceHeld ? "cursor-grab" : tool === "measure" || tool === "draw" ? "cursor-crosshair" : "cursor-default"}`}
       onPointerDown={boardDown}
       onContextMenu={(e) => e.preventDefault()}
       // Middle-click would start the browser's auto-scroll instead of panning.
@@ -1033,6 +1094,47 @@ function Board({
             backgroundSize: `${CELL}px ${CELL}px`,
           }}
         />
+        {/* Drawings sit over the grid and under tokens. Only ones you may delete are clickable. */}
+        <svg className="pointer-events-none absolute inset-0 size-full overflow-visible">
+          {drawings?.map((d) => {
+            const path = drawPath(d.kind, d.points);
+            const mineToDelete = isDm || d.userId === meId;
+            const isSel = selected?.kind === "drawing" && selected.id === d._id;
+            return (
+              <g key={d._id}>
+                {isSel && (
+                  <path d={path} fill="none" stroke="#3b82f6" strokeOpacity={0.6} strokeWidth={d.width + 8 / view.s} strokeLinecap="round" strokeLinejoin="round" />
+                )}
+                <path d={path} fill={d.fill ?? "none"} stroke={d.color} strokeWidth={d.width} strokeLinecap="round" strokeLinejoin="round" />
+                {mineToDelete && tool === "select" && (
+                  <path
+                    d={path}
+                    fill={d.fill ? "transparent" : "none"}
+                    stroke="transparent"
+                    strokeWidth={Math.max(d.width, 14 / view.s)}
+                    className="pointer-events-auto cursor-pointer"
+                    style={{ pointerEvents: d.fill ? "visiblePainted" : "stroke" }}
+                    onPointerDown={(e) => {
+                      if (e.button !== 0 || space.current) return;
+                      e.stopPropagation();
+                      setSelected({ kind: "drawing", id: d._id });
+                    }}
+                  />
+                )}
+              </g>
+            );
+          })}
+          {ink && (
+            <path
+              d={drawPath(ink.kind, ink.points)}
+              fill={(ink.kind === "rect" || ink.kind === "ellipse") && settings.drawFill ? settings.drawFill : "none"}
+              stroke={settings.drawColor}
+              strokeWidth={settings.drawWidth}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          )}
+        </svg>
         {tokens?.map((t) => {
           const d = drag?.ids.includes(t._id) ? drag : null;
           const mine = canControl(t);
@@ -1238,6 +1340,30 @@ function Board({
           isDm={isDm}
           onDone={() => setSelected(null)}
         />
+      )}
+      {selected?.kind === "drawing" && (
+        <div className="pointer-events-none absolute inset-x-0 top-3 z-40 flex justify-center">
+          <div
+            className="hud pointer-events-auto flex items-center gap-1 rounded-[12px] border border-line bg-card/95 p-1 backdrop-blur-sm"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <span className="px-3 text-[13px] text-fg2">
+              Drawing by{" "}
+              {campaign.members.find((m) => m.userId === drawings?.find((d) => d._id === selected.id)?.userId)?.name ?? "someone"}
+            </span>
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={() => {
+                void removeDrawing({ drawingId: selected.id });
+                setSelected(null);
+              }}
+            >
+              <Trash2 size={16} strokeWidth={1.5} />
+              Delete
+            </Button>
+          </div>
+        </div>
       )}
       {selected?.kind === "image" && isDm && images && (
         <ImageActions

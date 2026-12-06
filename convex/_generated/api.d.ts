@@ -13,6 +13,7 @@ import type * as auth from "../auth.js";
 import type * as campaigns from "../campaigns.js";
 import type * as characters from "../characters.js";
 import type * as dice from "../dice.js";
+import type * as drawings from "../drawings.js";
 import type * as images from "../images.js";
 import type * as messages from "../messages.js";
 import type * as tokens from "../tokens.js";
@@ -31,6 +32,7 @@ declare const fullApi: ApiFromModules<{
   campaigns: typeof campaigns;
   characters: typeof characters;
   dice: typeof dice;
+  drawings: typeof drawings;
   images: typeof images;
   messages: typeof messages;
   tokens: typeof tokens;
