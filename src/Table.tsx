@@ -20,6 +20,7 @@ import {
   Settings as SettingsIcon,
   PanelRightClose,
   PanelRightOpen,
+  UserX,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
@@ -216,23 +217,7 @@ export function Table({
             <Maximize size={16} strokeWidth={1.5} />
           </ZoomButton>
         </div>
-        <ul className="absolute bottom-3 left-3 flex max-w-[calc(100%-24px)] flex-wrap gap-1">
-          {campaign.members.map((m) => (
-            <li
-              key={m.userId}
-              className="flex h-8 items-center gap-2 rounded-[8px] border border-line bg-card/90 px-3 text-[13px] backdrop-blur-sm"
-            >
-              <span
-                className="size-2 rounded-full"
-                style={{ background: m.color }}
-              />
-              {m.name}
-              {m.role === "dm" && (
-                <span className="text-[12px] text-fg3">DM</span>
-              )}
-            </li>
-          ))}
-        </ul>
+        <PlayerPills campaignId={campaignId} members={campaign.members} isDm={isDm} />
       </div>
 
       <aside
@@ -1193,6 +1178,86 @@ function RailButton({
     >
       {children}
     </button>
+  );
+}
+
+// Bottom-left list of who's at the table. The DM clicks a player to reveal a Kick button.
+function PlayerPills({
+  campaignId,
+  members,
+  isDm,
+}: {
+  campaignId: Id<"campaigns">;
+  members: Campaign["members"];
+  isDm: boolean;
+}) {
+  const kick = useMutation(api.campaigns.kick);
+  const [open, setOpen] = useState<Id<"users"> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !(e.target as HTMLElement).closest("[data-pill]")) setOpen(null);
+    };
+    addEventListener("keydown", close);
+    addEventListener("pointerdown", close);
+    return () => {
+      removeEventListener("keydown", close);
+      removeEventListener("pointerdown", close);
+    };
+  }, [open]);
+
+  return (
+    <ul className="absolute bottom-3 left-3 flex max-w-[calc(100%-24px)] flex-wrap gap-1">
+      {members.map((m) => {
+        const canKick = isDm && m.role !== "dm";
+        const body = (
+          <>
+            <span className="size-2 rounded-full" style={{ background: m.color }} />
+            {m.name}
+            {m.role === "dm" && <span className="text-[12px] text-fg3">DM</span>}
+          </>
+        );
+        const pill = "flex h-8 items-center gap-2 rounded-[8px] border border-line bg-card/90 px-3 text-[13px] backdrop-blur-sm";
+        return (
+          <li key={m.userId} className="relative" data-pill>
+            {canKick ? (
+              <button
+                className={`${pill} transition-colors hover:border-line-strong ${open === m.userId ? "border-line-strong" : ""}`}
+                aria-expanded={open === m.userId}
+                onClick={() => {
+                  setError(null);
+                  setOpen(open === m.userId ? null : m.userId);
+                }}
+              >
+                {body}
+              </button>
+            ) : (
+              <span className={pill}>{body}</span>
+            )}
+            {open === m.userId && (
+              <div className="absolute bottom-full left-0 z-30 mb-2 flex flex-col gap-1 rounded-[10px] border border-line bg-card p-1 shadow-[0_8px_24px_rgba(0,0,0,0.4)] motion-safe:animate-[rise_160ms_var(--ease-out)]">
+                <Button
+                  variant="danger"
+                  size="sm"
+                  className="whitespace-nowrap"
+                  onClick={() =>
+                    void kick({ campaignId, userId: m.userId }).then(
+                      () => setOpen(null),
+                      (e) => setError(errorText(e)),
+                    )
+                  }
+                >
+                  <UserX size={16} strokeWidth={1.5} />
+                  Kick {m.name}
+                </Button>
+                {error && <p className="px-2 pb-1 text-[12px] text-neg">{error}</p>}
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

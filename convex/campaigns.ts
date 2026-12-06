@@ -150,3 +150,26 @@ export const purge = internalMutation({
     if (left) await ctx.scheduler.runAfter(0, internal.campaigns.purge, { campaignId });
   },
 });
+
+// DM only. Removes a player from the campaign and from every character they controlled.
+// shortcut: they can rejoin with the join code; add a ban list if that becomes a problem.
+export const kick = mutation({
+  args: { campaignId: v.id("campaigns"), userId: v.id("users") },
+  handler: async (ctx, { campaignId, userId }) => {
+    const me = await requireMember(ctx, campaignId, "dm");
+    if (userId === me.userId) throw new ConvexError("You can't kick yourself");
+    const member = await ctx.db
+      .query("members")
+      .withIndex("by_campaignId_and_userId", (q) => q.eq("campaignId", campaignId).eq("userId", userId))
+      .unique();
+    if (!member) throw new ConvexError("That player already left");
+    await ctx.db.delete("members", member._id);
+    const characters = await ctx.db
+      .query("characters")
+      .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+      .take(200);
+    for (const c of characters)
+      if (c.controllers.includes(userId))
+        await ctx.db.patch("characters", c._id, { controllers: c.controllers.filter((id) => id !== userId) });
+  },
+});
