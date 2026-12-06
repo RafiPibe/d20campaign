@@ -22,3 +22,8 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Local agent tooling, not part of the app
+.claude
+.agents
+skills-lock.json
