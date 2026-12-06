@@ -1,18 +1,15 @@
 import { components, internal } from "./_generated/api";
 import { setupConvexAuth } from "@convex-dev/auth/server";
 import { setupUsernamePassword } from "@convex-dev/auth/methods/username-password/server";
-import { setupGoogle } from "@convex-dev/auth/methods/google/server";
 
 const auth = setupConvexAuth({ component: components.auth });
 export const { signOut, refreshSession, isAuthenticated } = auth;
 
+// The login "username" is the player's email. Their public name lives on users.name.
+// shortcut: emails aren't verified and there's no password reset; add the email-password
+// method with Resend once there's a domain to send mail from.
 export const { signUpWithUsernamePassword, signInWithUsernamePassword } =
   setupUsernamePassword(auth, {
     component: components.authPassword,
     usernameComponent: components.authUsername,
   }).attachUserCallbacks({ createUser: internal.users.createUser });
-
-export const { startSignInWithGoogle, completeSignInWithGoogle } = setupGoogle(auth, {
-  component: components.authGoogle,
-  allowedRedirectOrigins: ["https://d20campaign.vercel.app", "http://localhost:5173"],
-}).attachUserCallbacks({ createUser: internal.users.createUserGoogle });

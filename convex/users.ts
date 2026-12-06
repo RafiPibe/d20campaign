@@ -1,26 +1,19 @@
 import { ConvexError, v } from "convex/values";
-import { vGoogleProfile } from "@convex-dev/auth/methods/google/server";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { components } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { requireUser } from "./access";
 
-// Convex Auth calls these on sign-up. The public name is picked later (setName),
-// so a Google account never shows its email to other players.
+// Convex Auth calls this on sign-up. The public name is set right after (setName),
+// so other players never see the login email.
 export const createUser = internalMutation({
   args: { method: v.object({ name: v.literal("usernamePassword"), profile: v.object({}) }) },
   returns: v.id("users"),
   handler: async (ctx) => await ctx.db.insert("users", {}),
 });
 
-export const createUserGoogle = internalMutation({
-  args: { method: v.object({ name: v.literal("google"), profile: vGoogleProfile }) },
-  returns: v.id("users"),
-  handler: async (ctx) => await ctx.db.insert("users", {}),
-});
-
-// Picked name first, else the login username (password accounts).
+// Picked name first, else the login name (old accounts made before names existed).
 export async function displayName(ctx: QueryCtx, userId: Id<"users">) {
   const user = await ctx.db.get("users", userId);
   return (
