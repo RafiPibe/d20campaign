@@ -54,6 +54,11 @@ export function notation(roll: Roll): string | null {
   );
 }
 
+// Browsers may block audio until the viewer has interacted with the page; skipping then is fine.
+function play(src: string) {
+  new Audio(src).play().catch(() => {});
+}
+
 // New rolls wait here until their dice land; history loaded on open never animates.
 export function useRollQueue(campaignId: Id<"campaigns">) {
   const messages = useQuery(api.messages.list, { campaignId });
@@ -67,14 +72,16 @@ export function useRollQueue(campaignId: Id<"campaigns">) {
     }
     const fresh = messages.filter((m) => !seen.current!.has(m._id));
     fresh.forEach((m) => seen.current!.add(m._id));
-    if (getSettings().diceSound && fresh.some((m) => m.roll)) {
-      // Browsers may block audio until the viewer has interacted with the page; that's fine to skip.
-      new Audio("/dice-roll.mp3").play().catch(() => {});
-    }
+    if (getSettings().diceSound && fresh.some((m) => m.roll)) play("/dice-roll.mp3");
     const rolls = fresh.filter((m) => m.roll && notation(m.roll));
+    // Animated rolls ping when their dice land (in done); everything else pings now.
+    if (getSettings().chatSound && fresh.length > rolls.length) play("/notif.mp3");
     if (rolls.length) setQueue((q) => [...q, ...rolls]);
   }, [messages]);
-  const done = useCallback(() => setQueue((q) => q.slice(1)), []);
+  const done = useCallback(() => {
+    if (getSettings().chatSound) play("/notif.mp3");
+    setQueue((q) => q.slice(1));
+  }, []);
   return {
     hidden: new Set(queue.map((m) => m._id)),
     current: queue[0] ?? null,

@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 export type Settings = {
   dice3d: boolean;
   diceSound: boolean;
+  chatSound: boolean;
   lowFx: boolean;
   grid: boolean;
   sideWidth: number;
@@ -26,6 +27,7 @@ const KEY = "d20campaign.settings";
 const DEFAULTS: Settings = {
   dice3d: true,
   diceSound: true,
+  chatSound: true,
   lowFx: false,
   grid: true,
   sideWidth: 340,

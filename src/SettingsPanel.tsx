@@ -7,9 +7,10 @@ import { errorText } from "./errors";
 import { setSettings, useSettings } from "./settings";
 import { Button, Field } from "./ui";
 
-const TOGGLES: { key: "dice3d" | "diceSound" | "lowFx" | "grid"; label: string; hint: string }[] = [
+const TOGGLES: { key: "dice3d" | "diceSound" | "chatSound" | "lowFx" | "grid"; label: string; hint: string }[] = [
   { key: "dice3d", label: "3D dice", hint: "Dice tumble on the map before results show in chat" },
   { key: "diceSound", label: "Dice sound", hint: "Play a shake-and-roll sound whenever anyone rolls" },
+  { key: "chatSound", label: "Chat sound", hint: "Ping when a message arrives or a roll lands" },
   { key: "lowFx", label: "Reduce effects", hint: "No blur, shadows or animations. Easier on older laptops" },
   { key: "grid", label: "Grid lines", hint: "Show the square grid over the map" },
 ];
