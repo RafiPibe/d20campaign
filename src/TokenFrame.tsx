@@ -5,49 +5,53 @@ type FrameStyle = {
   label: string;
   swatch: string;
   rim: string;
+  inset: string; // rim thickness, as a share of the disc
   innerBg: string;
   text: string;
   accent: string;
 };
 
+// Picker order is type 1, 2, 3. Ids stay gold/bronze/silver so saved characters keep their frame.
 const TOKEN_FRAMES: readonly FrameStyle[] = [
   {
-    id: "gold",
-    label: "Gold",
-    swatch: "linear-gradient(135deg, #fff2b2 0%, #e6b641 48%, #8d5b12 100%)",
-    rim: "conic-gradient(from 215deg, #f6d472, #8d5b12, #fff2b2, #e6b641, #70440a, #f6d472)",
+    id: "gold", // type 1: playable characters, warm gold-to-copper rim
+    label: "Player",
+    swatch: "linear-gradient(135deg, #ffd65a 0%, #e8a93a 40%, #9a4a17 100%)",
+    rim: "linear-gradient(135deg, #ffe07a 0%, #f2b640 30%, #c9742a 62%, #8a3f14 100%)",
+    inset: "6%",
     innerBg: "radial-gradient(circle at 35% 30%, #3a2b14 0%, #1d160c 100%)",
     text: "#faebb4",
     accent: "#fff2b2",
   },
   {
-    id: "silver",
+    id: "bronze", // type 2: NPCs, flat tan rim
+    label: "NPC",
+    swatch: "#b89c74",
+    rim: "#b89c74",
+    inset: "5.5%",
+    innerBg: "radial-gradient(circle at 35% 30%, #362a1d 0%, #1b150e 100%)",
+    text: "#f0e2cc",
+    accent: "#e6d3b3",
+  },
+  {
+    id: "silver", // type 3
     label: "Silver",
     swatch: "linear-gradient(135deg, #f8fafc 0%, #bcc7d6 48%, #536070 100%)",
     rim: "conic-gradient(from 215deg, #dde5ef, #536070, #f8fafc, #bcc7d6, #3e4a59, #dde5ef)",
+    inset: "8.5%",
     innerBg: "radial-gradient(circle at 35% 30%, #2b333d 0%, #161a1f 100%)",
     text: "#eef3f8",
     accent: "#f8fafc",
   },
-  {
-    id: "bronze",
-    label: "Bronze",
-    swatch: "linear-gradient(135deg, #f2bc8e 0%, #bc6633 48%, #54240d 100%)",
-    rim: "conic-gradient(from 215deg, #d98750, #54240d, #f2bc8e, #bc6633, #3f1a09, #d98750)",
-    innerBg: "radial-gradient(circle at 35% 30%, #362015 0%, #1b110c 100%)",
-    text: "#f2d1b6",
-    accent: "#f2bc8e",
-  },
 ];
 
-const BY_ID: Record<TokenFrame, FrameStyle> = {
-  gold: TOKEN_FRAMES[0],
-  silver: TOKEN_FRAMES[1],
-  bronze: TOKEN_FRAMES[2],
-};
+const BY_ID = Object.fromEntries(TOKEN_FRAMES.map((f) => [f.id, f])) as Record<
+  TokenFrame,
+  FrameStyle
+>;
 
 /**
- * Circular character/map token disc with an optional Gold, Silver, or Bronze metallic frame.
+ * Circular character/map token disc with an optional Player, NPC or Silver frame.
  */
 export function TokenDisc({
   frame,
@@ -104,7 +108,8 @@ export function TokenDisc({
   }
 
   const meta = BY_ID[frame];
-  const detailed = size === undefined || size > 36;
+  // Only the silver frame carries engraved rings; the other two are plain rims.
+  const detailed = frame === "silver" && (size === undefined || size > 36);
 
   return (
     <div
@@ -117,8 +122,9 @@ export function TokenDisc({
     >
       <div
         // Inset, not padding: % padding is measured against the parent's width, which broke small discs in lists.
-        className="absolute inset-[8.5%] grid place-items-center overflow-hidden rounded-full font-semibold ring-1 ring-black/60"
+        className="absolute grid place-items-center overflow-hidden rounded-full font-semibold ring-1 ring-black/60"
         style={{
+          inset: meta.inset,
           background: meta.innerBg,
           color: meta.text,
           fontSize,
@@ -195,7 +201,7 @@ export function TokenDisc({
 }
 
 /**
- * Gold, Silver, and Bronze selector for the character editor.
+ * Player, NPC and Silver frame picker for the character editor.
  */
 export function TokenFramePicker({
   value,
