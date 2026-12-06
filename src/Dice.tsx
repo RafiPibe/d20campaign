@@ -1,0 +1,69 @@
+import { useEffect, useRef } from "react";
+import type DiceBox from "@3d-dice/dice-box-threejs";
+import type { Doc } from "../convex/_generated/dataModel";
+import { notation } from "./rolls";
+
+type Message = Doc<"messages">;
+
+const CONFIG = {
+  theme_customColorset: {
+    name: "d20candle",
+    // Ivory dice with ink numbers: they read on the dark grid and on busy map art.
+    foreground: "#1c1a18",
+    background: "#e9dfcc",
+    outline: "none",
+    texture: "none",
+    material: "plastic",
+  },
+  theme_surface: "green-felt", // only picks sound files; sounds are off
+  shadows: true,
+  light_intensity: 0.9,
+  gravity_multiplier: 400,
+  baseScale: 100,
+  strength: 1.2,
+};
+
+export function DiceTray({ message, onDone }: { message: Message | null; onDone: () => void }) {
+  const box = useRef<Promise<DiceBox> | null>(null);
+  const played = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!message || played.current === message._id) return;
+    played.current = message._id;
+    const finish = () => {
+      clearTimeout(safety);
+      if (played.current !== message._id) return;
+      onDone();
+    };
+    // Hidden tabs pause animation frames and reduced motion asks for none: show the card at once.
+    if (document.hidden || matchMedia("(prefers-reduced-motion: reduce)").matches) return finish();
+    const safety = setTimeout(finish, 8000);
+    box.current ??= import("@3d-dice/dice-box-threejs").then(async ({ default: Box }) => {
+      const b = new Box("#dice-tray", CONFIG);
+      await b.initialize();
+      return b;
+    });
+    void box.current
+      .then((b) => b.roll(notation(message.roll!)!))
+      .catch(() => {})
+      .then(finish);
+  }, [message, onDone]);
+
+  // Clear the settled dice a moment after the last roll.
+  useEffect(() => {
+    if (message) return;
+    const t = setTimeout(() => void box.current?.then((b) => b.clearDice()), 2500);
+    return () => clearTimeout(t);
+  }, [message]);
+
+  return (
+    <div className="pointer-events-none absolute inset-0 z-20">
+      <div id="dice-tray" className="absolute inset-0 [&>canvas]:size-full" />
+      {message && (
+        <p className="absolute top-3 left-1/2 -translate-x-1/2 rounded-[8px] border border-line bg-card/90 px-3 py-1 text-[13px] text-fg2 backdrop-blur-sm">
+          {message.name} rolls {message.text || message.roll!.expr}
+        </p>
+      )}
+    </div>
+  );
+}

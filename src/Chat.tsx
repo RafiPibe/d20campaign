@@ -5,10 +5,11 @@ import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import { errorText } from "./errors";
 
-const QUICK_DICE = [4, 6, 8, 10, 12, 20];
+const QUICK_DICE = [4, 6, 8, 10, 12, 20, 100];
 
-export function Chat({ campaignId }: { campaignId: Id<"campaigns"> }) {
-  const messages = useQuery(api.messages.list, { campaignId });
+export function Chat({ campaignId, hidden }: { campaignId: Id<"campaigns">; hidden: Set<string> }) {
+  // Rolls still tumbling on the map stay out of chat until their dice land.
+  const messages = useQuery(api.messages.list, { campaignId })?.filter((m) => !hidden.has(m._id));
   const send = useMutation(api.messages.send);
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +69,7 @@ export function Chat({ campaignId }: { campaignId: Id<"campaigns"> }) {
           <p className="mt-2 text-[12px] text-neg">{error}</p>
         ) : (
           <p className="mt-2 text-[12px] leading-4 text-fg3">
-            <Kbd>/r</Kbd> roll <Kbd>/gr</Kbd> secret roll to DM <Kbd>/w</Kbd> whisper to DM
+            <Kbd>/r</Kbd> roll <Kbd>/gr</Kbd> GM roll <Kbd>/sr</Kbd> secret <Kbd>/w</Kbd> whisper
           </p>
         )}
       </div>
@@ -86,15 +87,15 @@ function Kbd({ children }: { children: React.ReactNode }) {
 
 function Message({ m, grouped }: { m: Doc<"messages">; grouped: boolean }) {
   return (
-    <div className={`rounded-[10px] px-2 ${grouped ? "" : "mt-2 first:mt-0"} ${m.toDm ? "bg-raised/60 py-2" : ""}`}>
+    <div className={`rounded-[10px] px-2 ${grouped ? "" : "mt-2 first:mt-0"} ${m.toDm || m.selfOnly ? "bg-raised/60 py-2" : ""}`}>
       {!grouped && (
         <div className="flex h-5 items-center gap-2 text-[13px]">
           <span className="size-2 shrink-0 rounded-full" style={{ background: m.color }} />
           <span className="font-medium">{m.name}</span>
-          {m.toDm && (
+          {(m.toDm || m.selfOnly) && (
             <span className="flex items-center gap-1 text-[12px] text-fg3">
               <EyeOff size={12} strokeWidth={1.5} />
-              to DM
+              {m.selfOnly ? "only you" : m.gmOnly ? "GM roll" : "to DM"}
             </span>
           )}
         </div>

@@ -11,6 +11,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@3d-dice/dice-box-threejs": "^0.0.12",
     "@convex-dev/auth": "^2.1.0",
     "convex": "^1.51.1",
     "lucide-react": "^1.88.0",

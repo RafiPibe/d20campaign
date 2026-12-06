@@ -12,23 +12,29 @@ export const list = query({
       .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
       .order("desc")
       .take(150);
-    // Whispers and secret rolls are filtered here, on the server, never in the UI.
+    // Whispers and hidden rolls are filtered here, on the server, never in the UI.
     return recent
-      .filter((m) => !m.toDm || me.role === "dm" || m.userId === me.userId)
+      .filter((m) =>
+        m.selfOnly ? m.userId === me.userId : !m.toDm || me.role === "dm" || m.userId === me.userId,
+      )
+      .map((m) =>
+        // A player's GM roll: they learn that they rolled, never the number.
+        m.gmOnly && me.role !== "dm" ? { ...m, roll: undefined, text: `Rolled ${m.roll?.expr ?? ""} for the DM` } : m,
+      )
       .reverse();
   },
 });
 
 // Chat commands:
-//   /r 1d20+5    roll for everyone      /gr 1d20   secret roll, only you and the DM see it
-//   /w text      whisper to the DM
+//   /r 1d20+5   roll for everyone          /gr 1d20   GM roll, only the DM sees the result
+//   /sr 1d20    secret roll, only you see it          /w text    whisper to the DM
 export const send = mutation({
   args: { campaignId: v.id("campaigns"), body: v.string() },
   handler: async (ctx, { campaignId, body }) => {
     const me = await requireMember(ctx, campaignId);
     const input = body.trim().slice(0, 1000);
     if (!input) return;
-    const [, cmd, rest = ""] = input.match(/^\/(r|roll|gr|gmroll|w)\b\s*(.*)$/is) ?? [];
+    const [, cmd, rest = ""] = input.match(/^\/(r|roll|gr|gmroll|sr|w)\b\s*(.*)$/is) ?? [];
     const base = { campaignId, userId: me.userId, name: me.name, color: me.color };
 
     if (cmd === undefined) {
@@ -41,11 +47,16 @@ export const send = mutation({
       const [, expr, label = ""] = rest.match(/^([\dd+\-\s]+?)(?:\s+([^\d+\-\s].*))?$/i) ?? [];
       const result = expr ? roll(expr) : null;
       if (!result) throw new ConvexError(`Can't roll "${rest}". Try /r 1d20+3`);
+      const c = cmd.toLowerCase();
       await ctx.db.insert("messages", {
         ...base,
         text: label,
         roll: result,
-        toDm: cmd.toLowerCase().startsWith("g"),
+        ...(c === "gr" || c === "gmroll"
+          ? { toDm: true, gmOnly: true }
+          : c === "sr"
+            ? { toDm: false, selfOnly: true }
+            : { toDm: false }),
       });
     }
   },

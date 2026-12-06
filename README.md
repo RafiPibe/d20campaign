@@ -15,9 +15,12 @@ node --test tests/*.ts   # dice parser tests
 ## Chat commands
 
 - `/r 1d20+5 stealth` rolls for everyone
-- `/gr 2d6` rolls in secret, so only you and the DM see it
+- `/gr 2d6` is a GM roll: only the DM sees the result
+- `/sr 1d20` is a secret roll: only you see it
 - `/w text` whispers to the DM
+
+The dice roller on the left rail sends the same rolls with one click. New rolls tumble as 3D dice on the map (d4 to d20) and land on the server's result before the card appears in chat.
 
 ## Who sees what
 
-Every query checks campaign membership on the server. Hidden tokens, secret rolls and whispers are filtered out before data leaves the server, and the join code is only sent to the DM.
+Every query checks campaign membership on the server. Hidden tokens, GM rolls, secret rolls and whispers are filtered out before data leaves the server, and the join code is only sent to the DM.

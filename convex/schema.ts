@@ -48,6 +48,8 @@ export default defineSchema({
     color: v.string(),
     text: v.string(),
     roll: v.optional(rollValidator),
-    toDm: v.boolean(), // whisper or secret roll: only the author and the DM see it
+    toDm: v.boolean(), // whisper or GM roll: only the author and the DM see it
+    gmOnly: v.optional(v.boolean()), // GM roll: the roller sees that they rolled, only the DM sees the result
+    selfOnly: v.optional(v.boolean()), // secret roll: only the roller sees it, not even the DM
   }).index("by_campaignId", ["campaignId"]),
 });

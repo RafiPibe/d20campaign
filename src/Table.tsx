@@ -11,10 +11,14 @@ import {
   Plus,
   Trash2,
   UserPlus,
+  Dices,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import { Chat } from "./Chat";
+import { DiceRoller } from "./DiceRoller";
+import { DiceTray } from "./Dice";
+import { useRollQueue } from "./rolls";
 import { Button, Field } from "./ui";
 import { errorText } from "./errors";
 
@@ -25,7 +29,8 @@ const useCampaign = (campaignId: Id<"campaigns">) => useQuery(api.campaigns.get,
 
 export function Table({ campaignId, onLeave }: { campaignId: Id<"campaigns">; onLeave: () => void }) {
   const campaign = useCampaign(campaignId);
-  const [panel, setPanel] = useState<"token" | "map" | null>(null);
+  const rolls = useRollQueue(campaignId);
+  const [panel, setPanel] = useState<"dice" | "token" | "map" | null>(null);
   const [view, setView] = useState({ x: 48, y: 48, s: 0.8 });
 
   if (campaign === undefined) return <div className="grid h-dvh place-items-center text-fg3">Loading table</div>;
@@ -43,6 +48,9 @@ export function Table({ campaignId, onLeave }: { campaignId: Id<"campaigns">; on
           <ArrowLeft size={18} strokeWidth={1.5} />
         </RailButton>
         <div className="my-2 h-px w-6 bg-line" />
+        <RailButton label="Dice roller" active={panel === "dice"} onClick={() => setPanel(panel === "dice" ? null : "dice")}>
+          <Dices size={18} strokeWidth={1.5} />
+        </RailButton>
         <RailButton label="Add token" active={panel === "token"} onClick={() => setPanel(panel === "token" ? null : "token")}>
           <UserPlus size={18} strokeWidth={1.5} />
         </RailButton>
@@ -55,11 +63,17 @@ export function Table({ campaignId, onLeave }: { campaignId: Id<"campaigns">; on
 
       <div className="relative min-h-0">
         <Board campaignId={campaignId} campaign={campaign} view={view} setView={setView} />
+        <DiceTray message={rolls.current} onDone={rolls.done} />
         {isDm && !campaign.mapUrl && panel === null && (
           <Button className="absolute top-3 left-3" onClick={() => setPanel("map")}>
             <ImageUp size={16} strokeWidth={1.5} />
             Set a map image
           </Button>
+        )}
+        {panel === "dice" && (
+          <Popover onClose={() => setPanel(null)}>
+            <DiceRoller campaignId={campaignId} />
+          </Popover>
         )}
         {panel === "token" && (
           <Popover onClose={() => setPanel(null)}>
@@ -102,7 +116,7 @@ export function Table({ campaignId, onLeave }: { campaignId: Id<"campaigns">; on
           <h1 className="flex-1 truncate font-medium">{campaign.name}</h1>
           {campaign.joinCode && <JoinCode code={campaign.joinCode} />}
         </header>
-        <Chat campaignId={campaignId} />
+        <Chat campaignId={campaignId} hidden={rolls.hidden} />
       </aside>
     </div>
   );
