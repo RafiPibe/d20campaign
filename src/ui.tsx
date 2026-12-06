@@ -10,7 +10,7 @@ export function Logo() {
 }
 
 const variants = {
-  primary: "bg-fg text-deep hover:bg-white shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]",
+  primary: "bg-fg text-deep hover:opacity-90 shadow-[inset_0_1px_0_rgba(255,255,255,0.4)]",
   secondary: "bg-raised text-fg border border-line hover:border-line-strong shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]",
   ghost: "text-fg2 hover:bg-raised hover:text-fg",
   danger: "text-neg hover:bg-neg/10",

@@ -2,9 +2,16 @@ import { useSyncExternalStore } from "react";
 
 // Per-viewer display preferences. Browser storage is fine here: they're conveniences,
 // and the page works the same when storage is blocked.
-export type Settings = { dice3d: boolean; lowFx: boolean; grid: boolean; sideWidth: number; sideCollapsed: boolean };
+export type Settings = {
+  dice3d: boolean;
+  lowFx: boolean;
+  grid: boolean;
+  sideWidth: number;
+  sideCollapsed: boolean;
+  theme: "dark" | "light";
+};
 const KEY = "d20campaign.settings";
-const DEFAULTS: Settings = { dice3d: true, lowFx: false, grid: true, sideWidth: 340, sideCollapsed: false };
+const DEFAULTS: Settings = { dice3d: true, lowFx: false, grid: true, sideWidth: 340, sideCollapsed: false, theme: "dark" };
 
 function read(): Settings {
   try {

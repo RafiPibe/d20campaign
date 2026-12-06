@@ -1,5 +1,6 @@
 import { ConvexError, v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { requireMember } from "./access";
 import { roll } from "./dice";
 import { matchRecipient } from "./whisper";
@@ -43,6 +44,16 @@ export const send = mutation({
     const [, cmd, rest = ""] = input.match(/^\/(r|roll|gr|gmroll|sr|w)\b\s*(.*)$/is) ?? [];
     const base = { campaignId, userId: me.userId, name: me.name, color: me.color };
 
+    if (input.toLowerCase() === "/clearchat") {
+      if (me.role !== "dm") throw new ConvexError("Only the DM can clear the chat");
+      // Delete for real (frees the database), in batches; then leave one note.
+      await ctx.scheduler.runAfter(0, internal.messages.clearBatch, {
+        campaignId,
+        note: { userId: me.userId, name: me.name, color: me.color },
+      });
+      return;
+    }
+
     if (cmd === undefined) {
       await ctx.db.insert("messages", { ...base, text: input, toDm: false });
     } else if (cmd.toLowerCase() === "w") {
@@ -81,6 +92,27 @@ export const send = mutation({
             ? { toDm: false, selfOnly: true }
             : { toDm: false }),
       });
+    }
+  },
+});
+
+const CLEAR_BATCH = 500;
+
+export const clearBatch = internalMutation({
+  args: {
+    campaignId: v.id("campaigns"),
+    note: v.object({ userId: v.id("users"), name: v.string(), color: v.string() }),
+  },
+  handler: async (ctx, { campaignId, note }) => {
+    const rows = await ctx.db
+      .query("messages")
+      .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+      .take(CLEAR_BATCH);
+    for (const m of rows) await ctx.db.delete("messages", m._id);
+    if (rows.length === CLEAR_BATCH) {
+      await ctx.scheduler.runAfter(0, internal.messages.clearBatch, { campaignId, note });
+    } else {
+      await ctx.db.insert("messages", { campaignId, ...note, text: "Cleared the chat", toDm: false });
     }
   },
 });

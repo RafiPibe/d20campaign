@@ -7,7 +7,7 @@ import {
   useSignInWithUsernamePassword,
   useSignUpWithUsernamePassword,
 } from "@convex-dev/auth/methods/username-password/react";
-import { useEffect, useState } from "react";
+import { Component, useEffect, useState, type ReactNode } from "react";
 import { ChevronRight, LogOut } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
@@ -30,8 +30,9 @@ function useCampaignRoute() {
 
 export default function App() {
   const [campaignId, open] = useCampaignRoute();
-  const { lowFx } = useSettings();
+  const { lowFx, theme } = useSettings();
   useEffect(() => void document.documentElement.classList.toggle("lowfx", lowFx), [lowFx]);
+  useEffect(() => void (document.documentElement.dataset.theme = theme), [theme]);
   return (
     <>
       <AuthLoading>
@@ -43,7 +44,9 @@ export default function App() {
       <Authenticated>
         <NameGate>
           {campaignId ? (
-            <Table key={campaignId} campaignId={campaignId} onLeave={() => open(null)} />
+            <TableGuard key={campaignId} onLeave={() => open(null)}>
+              <Table campaignId={campaignId} onLeave={() => open(null)} />
+            </TableGuard>
           ) : (
             <Lobby onOpen={open} />
           )}
@@ -340,3 +343,27 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
   );
 }
 
+
+// A deleted campaign (or one you were removed from) makes its queries fail; show a way out
+// instead of a blank page.
+class TableGuard extends Component<{ children: ReactNode; onLeave: () => void }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <main className="grid min-h-dvh place-items-center px-4">
+        <div className="flex max-w-90 flex-col items-start gap-4">
+          <Logo />
+          <h1 className="mt-6 font-serif text-[32px] leading-[1.1]">This campaign isn't available</h1>
+          <p className="text-fg2">It was deleted by its DM, or you're no longer one of its players.</p>
+          <Button variant="primary" onClick={this.props.onLeave}>
+            Back to campaigns
+          </Button>
+        </div>
+      </main>
+    );
+  }
+}

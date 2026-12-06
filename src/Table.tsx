@@ -306,7 +306,7 @@ export function Table({
               members={campaign.members}
             />
           )}
-          {side === "settings" && <SettingsPanel />}
+          {side === "settings" && <SettingsPanel campaign={{ id: campaignId, name: campaign.name, isDm }} onDeleted={onLeave} />}
         </div>
       </aside>
     </div>
@@ -737,7 +737,7 @@ function Board({
           className={`pointer-events-none absolute inset-0 ${grid ? "" : "hidden"}`}
           style={{
             backgroundImage:
-              "linear-gradient(to right, rgb(239 233 222 / 0.12) 1px, transparent 1px), linear-gradient(to bottom, rgb(239 233 222 / 0.12) 1px, transparent 1px)",
+              "linear-gradient(to right, var(--grid-line) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px)",
             backgroundSize: `${CELL}px ${CELL}px`,
           }}
         />
@@ -1088,7 +1088,7 @@ function MapImages({
         from the corner.
       </p>
       <label
-        className={`flex h-10 cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-fg font-medium text-deep transition-colors hover:bg-white ${status ? "pointer-events-none opacity-60" : ""}`}
+        className={`flex h-10 cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-fg font-medium text-deep transition-colors hover:opacity-90 ${status ? "pointer-events-none opacity-60" : ""}`}
       >
         <ImageUp size={16} strokeWidth={1.5} />
         {status ?? "Choose images"}

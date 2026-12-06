@@ -21,6 +21,25 @@
 
 :root {
   color-scheme: dark;
+  --grid-line: rgb(239 233 222 / 0.12);
+}
+
+/* Settings → Light: the same warm ramp, inverted. Accent darkened for 4.5:1 on light surfaces. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --color-deep: #f1ece3;
+  --color-page: #f7f4ee;
+  --color-card: #fdfbf7;
+  --color-raised: #ebe4d8;
+  --color-line: rgb(31 27 22 / 0.1);
+  --color-line-strong: rgb(31 27 22 / 0.2);
+  --color-fg: #1f1b16;
+  --color-fg2: #5e554a;
+  --color-fg3: #6f665a;
+  --color-accent: #9a5f12;
+  --color-pos: #16a34a;
+  --color-neg: #c62828;
+  --grid-line: rgb(31 27 22 / 0.16);
 }
 
 body {

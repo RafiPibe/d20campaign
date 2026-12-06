@@ -7,12 +7,13 @@ const COMMANDS: Suggestion[] = [
   { value: "/sr ", label: "/sr", hint: "secret roll, only you see it" },
   { value: "/w ", label: "/w", hint: "whisper to a player or the DM" },
 ];
+const DM_COMMANDS: Suggestion[] = [{ value: "/clearchat", label: "/clearchat", hint: "DM: delete the whole chat history" }];
 
 // "/" lists commands; "/w jo" lists players whose name starts with "jo".
-export function suggest(input: string, names: string[]): Suggestion[] {
+export function suggest(input: string, names: string[], isDm = false): Suggestion[] {
   if (/^\/\S*$/.test(input)) {
     const typed = input.toLowerCase();
-    return COMMANDS.filter((c) => c.label.startsWith(typed) && c.value !== input);
+    return [...COMMANDS, ...(isDm ? DM_COMMANDS : [])].filter((c) => c.label.startsWith(typed) && c.value !== input);
   }
   const partial = input.match(/^\/w (.*)$/i)?.[1];
   if (partial === undefined) return [];

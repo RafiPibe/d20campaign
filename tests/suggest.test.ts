@@ -11,6 +11,12 @@ test("slash lists commands, narrowed as you type", () => {
   assert.deepEqual(values("/x"), []);
 });
 
+test("/clearchat is offered to the DM only", () => {
+  assert.deepEqual(suggest("/c", names).map((x) => x.value), []);
+  assert.deepEqual(suggest("/c", names, true).map((x) => x.value), ["/clearchat"]);
+  assert.equal(suggest("/", names, true).length, 5);
+});
+
 test("/w completes player names, spaces included", () => {
   assert.deepEqual(values("/w "), ["/w Cruizard ", "/w Zahir ", "/w John DnD "]);
   assert.deepEqual(values("/w jo"), ["/w John DnD "]);

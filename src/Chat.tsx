@@ -19,7 +19,7 @@ export function Chat({ campaignId, hidden }: { campaignId: Id<"campaigns">; hidd
   const names = campaign?.members.filter((m) => m.userId !== campaign.me.userId).map((m) => m.name) ?? [];
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState(false);
-  const options = dismissed ? [] : suggest(body, names);
+  const options = dismissed ? [] : suggest(body, names, campaign?.me.role === "dm");
   const pick = (value: string) => {
     setBody(value);
     setActive(0);

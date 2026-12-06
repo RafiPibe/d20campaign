@@ -1,8 +1,9 @@
 import { ConvexError, v } from "convex/values";
-import { mutation, query, type MutationCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { requireMember, requireUser } from "./access";
 import { displayName } from "./users";
+import { internal } from "./_generated/api";
 
 // Player colors, assigned in join order.
 const COLORS = ["#d9a35b", "#6fa8c7", "#c76f6f", "#7fb07a", "#b48ac7", "#c7a96f", "#6fc7b5", "#c78a6f"];
@@ -107,5 +108,45 @@ export const setBoardSize = mutation({
     await requireMember(ctx, campaignId, "dm");
     const c = (n: number) => Math.min(200, Math.max(5, Math.round(n)));
     await ctx.db.patch("campaigns", campaignId, { gridCells: c(cols), gridRows: c(rows) });
+  },
+});
+
+// DM only. The campaign and its memberships go at once, so it vanishes for everyone;
+// the rest is cleared in batches by purge so a long chat can't overflow one transaction.
+export const remove = mutation({
+  args: { campaignId: v.id("campaigns"), confirmName: v.string() },
+  handler: async (ctx, { campaignId, confirmName }) => {
+    await requireMember(ctx, campaignId, "dm");
+    const campaign = (await ctx.db.get("campaigns", campaignId))!;
+    if (confirmName.trim() !== campaign.name) throw new ConvexError("Type the campaign's name exactly to delete it");
+    const members = await ctx.db
+      .query("members")
+      .withIndex("by_campaignId_and_userId", (q) => q.eq("campaignId", campaignId))
+      .take(500);
+    for (const m of members) await ctx.db.delete("members", m._id);
+    await ctx.db.delete("campaigns", campaignId);
+    await ctx.scheduler.runAfter(0, internal.campaigns.purge, { campaignId });
+  },
+});
+
+const BATCH = 200;
+
+export const purge = internalMutation({
+  args: { campaignId: v.id("campaigns") },
+  handler: async (ctx, { campaignId }) => {
+    let left = false;
+    for (const table of ["messages", "tokens", "images", "characters"] as const) {
+      const rows = await ctx.db
+        .query(table)
+        .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+        .take(BATCH);
+      for (const row of rows) {
+        if ("storageId" in row) await ctx.storage.delete(row.storageId);
+        if ("imageId" in row && row.imageId) await ctx.storage.delete(row.imageId);
+        await ctx.db.delete(table, row._id);
+      }
+      if (rows.length === BATCH) left = true;
+    }
+    if (left) await ctx.scheduler.runAfter(0, internal.campaigns.purge, { campaignId });
   },
 });
