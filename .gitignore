@@ -30,3 +30,8 @@ skills-lock.json
 CLAUDE.md
 AGENTS.md
 convex/_generated/ai/
+
+# Template leftovers, not needed to build or run the app
+.prettierrc
+.prettierignore
+convex/README.md
