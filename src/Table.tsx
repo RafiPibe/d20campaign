@@ -919,8 +919,20 @@ function Board({
           const end = { x: ruler.start.x + Math.round(drag.dx / CELL), y: ruler.start.y + Math.round(drag.dy / CELL) };
           const cum = cumulativeSquares([ruler.start, ...ruler.waypoints, end]);
           const live = { x: ruler.start.x * CELL + drag.dx + sz / 2, y: ruler.start.y * CELL + drag.dy + sz / 2 };
-          const line = [...[ruler.start, ...ruler.waypoints].map(center), live];
           const total = cum[cum.length - 1];
+          // Arrow ends at the token's edge, so the head isn't hidden under the token.
+          const from = center(ruler.waypoints[ruler.waypoints.length - 1] ?? ruler.start);
+          const len = Math.hypot(live.x - from.x, live.y - from.y);
+          const ux = len ? (live.x - from.x) / len : 0;
+          const uy = len ? (live.y - from.y) / len : 0;
+          const tip = len > sz / 2 ? { x: live.x - (ux * sz) / 2, y: live.y - (uy * sz) / 2 } : live;
+          const head = 16 / view.s; // constant size on screen at any zoom
+          const arrow = [
+            tip,
+            { x: tip.x - ux * head - uy * head * 0.55, y: tip.y - uy * head + ux * head * 0.55 },
+            { x: tip.x - ux * head + uy * head * 0.55, y: tip.y - uy * head - ux * head * 0.55 },
+          ];
+          const line = [...[ruler.start, ...ruler.waypoints].map(center), { x: tip.x - ux * head * 0.6, y: tip.y - uy * head * 0.6 }];
           return (
             <div className="pointer-events-none absolute inset-0 z-30">
               <svg className="absolute inset-0 size-full overflow-visible">
@@ -933,6 +945,7 @@ function Board({
                   strokeLinejoin="round"
                   vectorEffect="non-scaling-stroke"
                 />
+                {len > 1 && <polygon points={arrow.map((p) => `${p.x},${p.y}`).join(" ")} fill="var(--color-accent)" />}
               </svg>
               {ruler.waypoints.map((w, i) => {
                 const c = center(w);
