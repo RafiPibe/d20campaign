@@ -85,3 +85,15 @@ img {
   transition: none !important;
   animation: none !important;
 }
+
+/* Map ping: rings that grow and fade. */
+@keyframes ping-ring {
+  from {
+    transform: scale(0.15);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1);
+    opacity: 0;
+  }
+}

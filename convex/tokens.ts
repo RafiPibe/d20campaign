@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { requireMember } from "./access";
+import { recorder } from "./history";
 
 export const list = query({
   args: { campaignId: v.id("campaigns") },
@@ -64,10 +65,13 @@ export const add = mutation({
           .take(500)
       ).find((t) => t.characterId === character._id && !t.hidden);
       if (existing) {
+        const rec = recorder(ctx);
+        await rec.touch("tokens", existing._id);
         await ctx.db.patch("tokens", existing._id, {
           x: Math.max(0, Math.round(args.x)),
           y: Math.max(0, Math.round(args.y)),
         });
+        await rec.commit(args.campaignId, me);
         return existing._id;
       }
     }
@@ -114,7 +118,7 @@ export const add = mutation({
     let x = Math.max(0, Math.round(args.x));
     const y = Math.max(0, Math.round(args.y));
     while (taken.has(`${x},${y}`)) x++;
-    return await ctx.db.insert("tokens", {
+    const id = await ctx.db.insert("tokens", {
       campaignId: args.campaignId,
       name,
       color: owner?.color ?? firstController?.color ?? "#8a847a",
@@ -124,6 +128,10 @@ export const add = mutation({
       hidden,
       ...(character && { characterId: character._id }),
     });
+    const rec = recorder(ctx);
+    rec.created("tokens", id);
+    await rec.commit(args.campaignId, me);
+    return id;
   },
 });
 
@@ -146,43 +154,55 @@ async function loadOwned(
     token.ownerId === me.userId || !!character?.controllers.includes(me.userId);
   if (me.role !== "dm" && (token.hidden || !controls))
     throw new ConvexError("Not your token");
-  return token;
+  return { token, me };
 }
 
 export const move = mutation({
   args: { tokenId: v.id("tokens"), x: v.number(), y: v.number() },
   handler: async (ctx, { tokenId, x, y }) => {
-    await loadOwned(ctx, tokenId);
+    const { token, me } = await loadOwned(ctx, tokenId);
+    const rec = recorder(ctx);
+    await rec.touch("tokens", tokenId);
     await ctx.db.patch("tokens", tokenId, {
       x: Math.round(x),
       y: Math.round(y),
     });
+    await rec.commit(token.campaignId, me);
   },
 });
 
 export const setHidden = mutation({
   args: { tokenId: v.id("tokens"), hidden: v.boolean() },
   handler: async (ctx, { tokenId, hidden }) => {
-    await loadOwned(ctx, tokenId, true);
+    const { token, me } = await loadOwned(ctx, tokenId, true);
+    const rec = recorder(ctx);
+    await rec.touch("tokens", tokenId);
     await ctx.db.patch("tokens", tokenId, { hidden });
+    await rec.commit(token.campaignId, me);
   },
 });
 
 export const remove = mutation({
   args: { tokenId: v.id("tokens") },
   handler: async (ctx, { tokenId }) => {
-    await loadOwned(ctx, tokenId);
+    const { token, me } = await loadOwned(ctx, tokenId);
+    const rec = recorder(ctx);
+    await rec.touch("tokens", tokenId);
     await ctx.db.delete("tokens", tokenId);
+    await rec.commit(token.campaignId, me);
   },
 });
 
 export const resize = mutation({
   args: { tokenId: v.id("tokens"), size: v.number() },
   handler: async (ctx, { tokenId, size }) => {
-    await loadOwned(ctx, tokenId, true); // DM only
+    const { token, me } = await loadOwned(ctx, tokenId, true); // DM only
+    const rec = recorder(ctx);
+    await rec.touch("tokens", tokenId);
     await ctx.db.patch("tokens", tokenId, {
       size: Math.min(10, Math.max(1, Math.round(size))),
     });
+    await rec.commit(token.campaignId, me);
   },
 });
 
@@ -196,23 +216,30 @@ export const moveMany = mutation({
   handler: async (ctx, { moves }) => {
     if (moves.length > 100)
       throw new ConvexError("Move at most 100 tokens at once");
+    const rec = recorder(ctx);
+    let last: Awaited<ReturnType<typeof loadOwned>> | null = null;
     for (const { tokenId, x, y } of moves) {
-      await loadOwned(ctx, tokenId);
+      last = await loadOwned(ctx, tokenId);
+      await rec.touch("tokens", tokenId);
       await ctx.db.patch("tokens", tokenId, {
         x: Math.round(x),
         y: Math.round(y),
       });
     }
+    if (last) await rec.commit(last.token.campaignId, last.me);
   },
 });
 
 export const rotate = mutation({
   args: { tokenId: v.id("tokens"), rotation: v.number() },
   handler: async (ctx, { tokenId, rotation }) => {
-    await loadOwned(ctx, tokenId);
+    const { token, me } = await loadOwned(ctx, tokenId);
     if (!Number.isFinite(rotation)) throw new ConvexError("Bad angle");
+    const rec = recorder(ctx);
+    await rec.touch("tokens", tokenId);
     await ctx.db.patch("tokens", tokenId, {
       rotation: ((Math.round(rotation) % 360) + 360) % 360,
     });
+    await rec.commit(token.campaignId, me);
   },
 });

@@ -2,6 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { requireMember } from "./access";
+import { recorder } from "./history";
 
 const MAX_BYTES = 10 * 1024 * 1024; // the browser compresses first; this is the hard cap
 const MAX_IMAGES = 50;
@@ -56,8 +57,8 @@ export const add = mutation({
 async function loadForDm(ctx: MutationCtx, imageId: Id<"images">) {
   const image = await ctx.db.get("images", imageId);
   if (!image) throw new ConvexError("Image is gone");
-  await requireMember(ctx, image.campaignId, "dm");
-  return image;
+  const me = await requireMember(ctx, image.campaignId, "dm");
+  return Object.assign(image, { me });
 }
 
 const cropArg = v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() });
@@ -68,20 +69,26 @@ export const update = mutation({
     const image = await loadForDm(ctx, imageId);
     if (image.locked) throw new ConvexError("Unlock the image first");
     const c01 = (n: number) => Math.min(1, Math.max(0, n));
+    const rec = recorder(ctx);
+    await rec.touch("images", imageId);
     await ctx.db.patch("images", imageId, {
       ...clampBox(rest),
       ...(crop && {
         crop: { x: c01(crop.x), y: c01(crop.y), w: Math.max(0.02, c01(crop.w)), h: Math.max(0.02, c01(crop.h)) },
       }),
     });
+    await rec.commit(image.campaignId, image.me);
   },
 });
 
 export const setLocked = mutation({
   args: { imageId: v.id("images"), locked: v.boolean() },
   handler: async (ctx, { imageId, locked }) => {
-    await loadForDm(ctx, imageId);
+    const image = await loadForDm(ctx, imageId);
+    const rec = recorder(ctx);
+    await rec.touch("images", imageId);
     await ctx.db.patch("images", imageId, { locked });
+    await rec.commit(image.campaignId, image.me);
   },
 });
 

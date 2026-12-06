@@ -1,0 +1,160 @@
+import { useMutation, useQuery } from "convex/react";
+import { useEffect, useRef, useState } from "react";
+import { Radio, Redo2, Undo2 } from "lucide-react";
+import { api } from "../convex/_generated/api";
+import type { Doc, Id } from "../convex/_generated/dataModel";
+
+const PING_MS = 2600;
+
+// Pings that arrive while the table is open; ones already there on load never play.
+export function usePings(campaignId: Id<"campaigns">) {
+  const pings = useQuery(api.pings.recent, { campaignId });
+  const seen = useRef<Set<string> | null>(null);
+  const [live, setLive] = useState<Doc<"pings">[]>([]);
+  useEffect(() => {
+    if (!pings) return;
+    if (!seen.current) {
+      seen.current = new Set(pings.map((p) => p._id));
+      return;
+    }
+    const fresh = pings.filter((p) => !seen.current!.has(p._id));
+    if (!fresh.length) return;
+    fresh.forEach((p) => seen.current!.add(p._id));
+    setLive((l) => [...l, ...fresh]);
+    // No cleanup on purpose: a newer ping mustn't cancel the removal of older ones.
+    setTimeout(
+      () => setLive((l) => l.filter((p) => !fresh.includes(p))),
+      PING_MS,
+    );
+  }, [pings]);
+  return live;
+}
+
+// Drawn inside the board's zoomed layer, so `size` is in board pixels.
+export function PingRings({
+  pings,
+  size,
+}: {
+  pings: Doc<"pings">[];
+  size: number;
+}) {
+  return pings.map((p) => (
+    <div
+      key={p._id}
+      className="pointer-events-none absolute z-[22]"
+      style={{
+        left: p.x - size / 2,
+        top: p.y - size / 2,
+        width: size,
+        height: size,
+      }}
+      aria-hidden
+    >
+      {[0, 350, 700].map((delay) => (
+        <span
+          key={delay}
+          className="absolute inset-0 rounded-full border-[6px] opacity-0"
+          style={{
+            borderColor: p.color,
+            animation: `ping-ring 1.2s var(--ease-out) ${delay}ms 2 both`,
+          }}
+        />
+      ))}
+    </div>
+  ));
+}
+
+export type MenuSpot = { left: number; top: number; x: number; y: number }; // screen-in-board, board px
+
+export function BoardMenu({
+  campaignId,
+  isDm,
+  spot,
+  onClose,
+}: {
+  campaignId: Id<"campaigns">;
+  isDm: boolean;
+  spot: MenuSpot;
+  onClose: () => void;
+}) {
+  const status = useQuery(api.history.status, { campaignId });
+  const ping = useMutation(api.pings.send);
+  const undo = useMutation(api.history.undo);
+  const redo = useMutation(api.history.redo);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.querySelector("button")?.focus();
+    const close = (e: Event) => {
+      if (
+        e instanceof KeyboardEvent
+          ? e.key === "Escape"
+          : !ref.current?.contains(e.target as Node)
+      )
+        onClose();
+    };
+    addEventListener("pointerdown", close, true);
+    addEventListener("keydown", close);
+    return () => {
+      removeEventListener("pointerdown", close, true);
+      removeEventListener("keydown", close);
+    };
+  }, [onClose]);
+
+  const item = (
+    label: string,
+    Icon: typeof Radio,
+    enabled: boolean,
+    run: () => unknown,
+  ) => (
+    <button
+      key={label}
+      role="menuitem"
+      disabled={!enabled}
+      onClick={() => {
+        void run();
+        onClose();
+      }}
+      className="flex h-9 w-full items-center gap-2.5 rounded-[8px] px-2.5 text-left text-[14px] font-medium text-fg enabled:hover:bg-raised disabled:text-fg3/60"
+    >
+      <Icon size={16} strokeWidth={1.75} />
+      {label}
+    </button>
+  );
+
+  return (
+    // Position outside the .hud zoom so left/top stay in screen pixels.
+    <div
+      className="absolute z-40"
+      style={{ left: spot.left, top: spot.top }}
+      onContextMenu={(e) => e.preventDefault()}
+      onPointerDown={(e) => e.stopPropagation()} // keep clicks from reaching the board under it
+    >
+      <div
+        ref={ref}
+        role="menu"
+        className="hud min-w-48 rounded-[12px] border border-line bg-card p-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+      >
+        {item("Ping everyone", Radio, true, () =>
+          ping({ campaignId, x: spot.x, y: spot.y }),
+        )}
+        {item(isDm ? "Undo GM" : "Undo", Undo2, !!status?.undo, () =>
+          undo({ campaignId, scope: "mine" }),
+        )}
+        {item(isDm ? "Redo GM" : "Redo", Redo2, !!status?.redo, () =>
+          redo({ campaignId, scope: "mine" }),
+        )}
+        {isDm && (
+          <>
+            <div className="mx-2 my-1 h-px bg-line" />
+            {item("Undo player", Undo2, !!status?.undoPlayers, () =>
+              undo({ campaignId, scope: "players" }),
+            )}
+            {item("Redo player", Redo2, !!status?.redoPlayers, () =>
+              redo({ campaignId, scope: "players" }),
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}

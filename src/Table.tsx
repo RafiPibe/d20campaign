@@ -56,6 +56,7 @@ import { MeasureOverlay, MeasurePanel, type Measurement } from "./MeasureTool";
 import { snapPoint } from "./shapes";
 import { DrawPanel } from "./DrawTool";
 import { FogPanel } from "./FogTool";
+import { BoardMenu, PingRings, usePings, type MenuSpot } from "./BoardMenu";
 import { bounds, drawPath, thin, type DrawKind } from "./draw";
 
 const CELL = 70; // px per grid square at zoom 1
@@ -606,7 +607,7 @@ function Board({
     if (list)
       store.setQuery(api.fog.list, { campaignId }, [
         ...list,
-        { ...args, _id: crypto.randomUUID() as Id<"fog">, _creationTime: Date.now() },
+        { ...args, _id: crypto.randomUUID() as Id<"fog">, _creationTime: 0 },
       ]);
   });
   // Fog rect being dragged, in grid cells.
@@ -637,6 +638,8 @@ function Board({
   // Hand cursor only while it means something: Hand tool, Space held, or mid-pan.
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [panning, setPanning] = useState(false);
+  const [menu, setMenu] = useState<MenuSpot | null>(null);
+  const pings = usePings(campaignId);
   // Measuring line for the token being dragged; right-click mid-drag adds waypoints (in grid cells).
   const [ruler, setRuler] = useState<{
     tokenId: Id<"tokens">;
@@ -971,10 +974,16 @@ function Board({
     el.setPointerCapture(e.pointerId);
     const onMove = (m: PointerEvent) =>
       setView((v) => ({ ...v, x: m.clientX - sx, y: m.clientY - sy }));
-    const onUp = () => {
+    const onUp = (u: PointerEvent) => {
       el.removeEventListener("pointermove", onMove);
       el.removeEventListener("pointerup", onUp);
       setPanning(false);
+      // A right-click that didn't drag opens the board menu instead of panning.
+      if (e.button === 2 && Math.hypot(u.clientX - e.clientX, u.clientY - e.clientY) < 4) {
+        const r = ref.current!.getBoundingClientRect();
+        const b = toBoard(u.clientX, u.clientY);
+        setMenu({ left: u.clientX - r.left, top: u.clientY - r.top, x: b.x, y: b.y });
+      }
     };
     el.addEventListener("pointermove", onMove);
     el.addEventListener("pointerup", onUp);
@@ -1404,6 +1413,9 @@ function Board({
       }
       onDrop={onDrop}
     >
+      {menu && (
+        <BoardMenu campaignId={campaignId} isDm={isDm} spot={menu} onClose={() => setMenu(null)} />
+      )}
       <div
         className="absolute top-0 left-0 origin-top-left"
         style={{
@@ -1503,6 +1515,7 @@ function Board({
           {drawings?.filter((d) => !d.hidden).map(renderDrawing)}
           {renderInk(false)}
         </svg>
+        <PingRings pings={pings} size={CELL * 3} />
         {/* Fog of war: opaque for players, dimmed for the DM. Above tokens; a token being dragged (z-20) shows through. */}
         {/* The DM also sees it while using the fog tool, to prepare before switching it on. */}
         {(campaign.fog || (isDm && tool === "fog")) && fog && (

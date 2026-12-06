@@ -98,6 +98,35 @@ export default defineSchema({
     w: v.number(),
     h: v.number(),
   }).index("by_campaignId", ["campaignId"]),
+  // Undo/redo: each entry is one action's before/after snapshots. gm = done by the DM.
+  history: defineTable({
+    campaignId: v.id("campaigns"),
+    userId: v.id("users"),
+    gm: v.boolean(),
+    undone: v.boolean(),
+    changes: v.array(
+      v.object({
+        table: v.union(
+          v.literal("tokens"),
+          v.literal("drawings"),
+          v.literal("images"),
+          v.literal("fog"),
+        ),
+        id: v.string(),
+        before: v.union(v.any(), v.null()),
+        after: v.union(v.any(), v.null()),
+      }),
+    ),
+  })
+    .index("by_campaignId_and_gm_and_undone", ["campaignId", "gm", "undone"])
+    .index("by_campaignId_and_userId_and_undone", ["campaignId", "userId", "undone"]),
+  // Pings everyone sees briefly; only the newest few are kept.
+  pings: defineTable({
+    campaignId: v.id("campaigns"),
+    x: v.number(), // board pixels
+    y: v.number(),
+    color: v.string(),
+  }).index("by_campaignId", ["campaignId"]),
   messages: defineTable({
     campaignId: v.id("campaigns"),
     userId: v.id("users"),

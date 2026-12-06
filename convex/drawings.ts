@@ -1,6 +1,8 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
 import { requireMember } from "./access";
+import { recorder } from "./history";
 
 const MAX_DRAWINGS = 500;
 const MAX_COORDS = 4000;
@@ -58,7 +60,7 @@ export const add = mutation({
       throw new ConvexError(
         `The map holds ${MAX_DRAWINGS} drawings. Clear some first`,
       );
-    return await ctx.db.insert("drawings", {
+    const id = await ctx.db.insert("drawings", {
       campaignId,
       userId: me.userId,
       kind,
@@ -68,6 +70,10 @@ export const add = mutation({
       width: Math.min(50, Math.max(1, width)),
       hidden: me.role === "dm" && hidden ? true : undefined, // only the DM draws on the GM layer
     });
+    const rec = recorder(ctx);
+    rec.created("drawings", id);
+    await rec.commit(campaignId, me);
+    return id;
   },
 });
 
@@ -79,7 +85,10 @@ export const remove = mutation({
     const me = await requireMember(ctx, d.campaignId);
     if (me.role !== "dm" && (d.hidden || d.userId !== me.userId))
       throw new ConvexError("You can only delete your own drawings");
+    const rec = recorder(ctx);
+    await rec.touch("drawings", drawingId);
     await ctx.db.delete("drawings", drawingId);
+    await rec.commit(d.campaignId, me);
   },
 });
 
@@ -92,9 +101,13 @@ export const clear = mutation({
       .query("drawings")
       .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
       .take(MAX_DRAWINGS);
+    const rec = recorder(ctx);
     for (const d of all)
-      if (me.role === "dm" || (!d.hidden && d.userId === me.userId))
+      if (me.role === "dm" || (!d.hidden && d.userId === me.userId)) {
+        await rec.touch("drawings", d._id);
         await ctx.db.delete("drawings", d._id);
+      }
+    await rec.commit(campaignId, me);
   },
 });
 
@@ -110,10 +123,14 @@ export const move = mutation({
       throw new ConvexError("Move at most 200 drawings at once");
     if (!Number.isFinite(dx) || !Number.isFinite(dy))
       throw new ConvexError("Bad offset");
+    const rec = recorder(ctx);
+    let who: { campaignId: Id<"campaigns">; me: Doc<"members"> } | null = null;
     for (const id of drawingIds) {
       const d = await ctx.db.get("drawings", id);
       if (!d) continue;
       const me = await requireMember(ctx, d.campaignId);
+      who = { campaignId: d.campaignId, me };
+      await rec.touch("drawings", id);
       if (me.role !== "dm" && (d.hidden || d.userId !== me.userId))
         throw new ConvexError("You can only move your own drawings");
       const points = d.points.map(
@@ -121,6 +138,7 @@ export const move = mutation({
       );
       await ctx.db.patch("drawings", id, { points });
     }
+    if (who) await rec.commit(who.campaignId, who.me);
   },
 });
 
@@ -128,11 +146,15 @@ export const move = mutation({
 export const setHidden = mutation({
   args: { drawingIds: v.array(v.id("drawings")), hidden: v.boolean() },
   handler: async (ctx, { drawingIds, hidden }) => {
+    const rec = recorder(ctx);
+    let who: { campaignId: Id<"campaigns">; me: Doc<"members"> } | null = null;
     for (const id of drawingIds.slice(0, 200)) {
       const d = await ctx.db.get("drawings", id);
       if (!d) continue;
-      await requireMember(ctx, d.campaignId, "dm");
+      who = { campaignId: d.campaignId, me: await requireMember(ctx, d.campaignId, "dm") };
+      await rec.touch("drawings", id);
       await ctx.db.patch("drawings", id, { hidden });
     }
+    if (who) await rec.commit(who.campaignId, who.me);
   },
 });
