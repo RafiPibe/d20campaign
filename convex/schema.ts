@@ -19,7 +19,6 @@ export default defineSchema({
   campaigns: defineTable({
     name: v.string(),
     joinCode: v.string(),
-    mapId: v.optional(v.id("_storage")),
     gridCells: v.number(), // map width in grid squares
   }).index("by_joinCode", ["joinCode"]),
   // Role lives here, not on the user: the same account can DM one game and play in another.
@@ -40,6 +39,16 @@ export default defineSchema({
     y: v.number(),
     ownerId: v.optional(v.id("users")),
     hidden: v.boolean(),
+    size: v.optional(v.number()), // width/height in grid squares, default 1; only the DM changes it
+  }).index("by_campaignId", ["campaignId"]),
+  // Map layer: pictures the DM places, moves and resizes. Position and size in board pixels.
+  images: defineTable({
+    campaignId: v.id("campaigns"),
+    storageId: v.id("_storage"),
+    x: v.number(),
+    y: v.number(),
+    w: v.number(),
+    h: v.number(),
   }).index("by_campaignId", ["campaignId"]),
   messages: defineTable({
     campaignId: v.id("campaigns"),

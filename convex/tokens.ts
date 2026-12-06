@@ -96,3 +96,11 @@ export const remove = mutation({
     await ctx.db.delete("tokens", tokenId);
   },
 });
+
+export const resize = mutation({
+  args: { tokenId: v.id("tokens"), size: v.number() },
+  handler: async (ctx, { tokenId, size }) => {
+    await loadOwned(ctx, tokenId, true); // DM only
+    await ctx.db.patch("tokens", tokenId, { size: Math.min(10, Math.max(1, Math.round(size))) });
+  },
+});

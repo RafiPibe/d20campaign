@@ -19,6 +19,8 @@ node --test tests/*.ts   # dice parser tests
 - `/sr 1d20` is a secret roll: only you see it
 - `/w Name text` whispers to that player, and only you two see it. Without a matching name, `/w text` goes to the DM
 
+The DM adds map images from the left rail (compressed in the browser to 4096 px WebP before upload), then drags and resizes them on the grid. The DM can also resize tokens.
+
 The dice roller on the left rail sends the same rolls with one click. New rolls tumble as 3D dice on the map (d4 to d20) and land on the server's result before the card appears in chat.
 
 ## Who sees what

@@ -94,33 +94,16 @@ export const get = query({
       name: campaign.name,
       gridCells: campaign.gridCells,
       joinCode: me.role === "dm" ? campaign.joinCode : null,
-      mapUrl: campaign.mapId ? await ctx.storage.getUrl(campaign.mapId) : null,
       me: { userId: me.userId, role: me.role, name: me.name },
       members: members.map((m) => ({ userId: m.userId, name: m.name, role: m.role, color: m.color })),
     };
   },
 });
 
-export const generateMapUploadUrl = mutation({
-  args: { campaignId: v.id("campaigns") },
-  handler: async (ctx, { campaignId }) => {
+export const setGridCells = mutation({
+  args: { campaignId: v.id("campaigns"), gridCells: v.number() },
+  handler: async (ctx, { campaignId, gridCells }) => {
     await requireMember(ctx, campaignId, "dm");
-    return await ctx.storage.generateUploadUrl();
-  },
-});
-
-export const setMap = mutation({
-  args: { campaignId: v.id("campaigns"), mapId: v.id("_storage"), gridCells: v.number() },
-  handler: async (ctx, { campaignId, mapId, gridCells }) => {
-    await requireMember(ctx, campaignId, "dm");
-    const meta = await ctx.db.system.get("_storage", mapId);
-    if (!meta?.contentType?.startsWith("image/")) throw new ConvexError("Map must be an image");
-    if (meta.size > 10 * 1024 * 1024) throw new ConvexError("Map must be under 10 MB");
-    const old = (await ctx.db.get("campaigns", campaignId))!.mapId;
-    await ctx.db.patch("campaigns", campaignId, {
-      mapId,
-      gridCells: Math.min(100, Math.max(5, Math.round(gridCells))),
-    });
-    if (old) await ctx.storage.delete(old); // free tier has 1 GB of file storage
+    await ctx.db.patch("campaigns", campaignId, { gridCells: Math.min(200, Math.max(5, Math.round(gridCells))) });
   },
 });
