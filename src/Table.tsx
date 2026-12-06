@@ -24,7 +24,6 @@ import {
   Hand,
   Ruler,
   Brush,
-  Layers,
   Map as MapIcon,
   Shield,
 } from "lucide-react";
@@ -140,7 +139,7 @@ export function Table({
       }
     >
       <nav
-        className="hud flex flex-col items-center gap-1 border-r border-line bg-deep py-2"
+        className="hud flex min-h-0 flex-col items-center gap-1 overflow-y-auto border-r border-line bg-deep py-2"
         aria-label="Tools"
       >
         <RailButton label="Back to campaigns" onClick={onLeave}>
@@ -198,6 +197,52 @@ export function Table({
           >
             <ImageUp size={18} strokeWidth={1.5} />
           </RailButton>
+        )}
+        {isDm && (
+          <div className="mt-auto flex flex-col items-center gap-1 pt-2">
+            <div className="mb-1 h-px w-6 bg-line" />
+            <div
+              className="flex flex-col items-center gap-1"
+              role="radiogroup"
+              aria-label="Layer"
+            >
+              {(
+                [
+                  ["tokens", "Token", Users, "Token layer: what players see"],
+                  [
+                    "gm",
+                    "GM",
+                    Shield,
+                    "GM layer: tokens and drawings only you can see",
+                  ],
+                  [
+                    "map",
+                    "Map",
+                    MapIcon,
+                    "Map images: move, resize, lock, crop",
+                  ],
+                ] as const
+              ).map(([id, label, Icon, hint]) => (
+                <button
+                  key={id}
+                  role="radio"
+                  aria-checked={layer === id}
+                  title={hint}
+                  onClick={() => switchLayer(id)}
+                  className={`flex w-9 flex-col items-center justify-center gap-0.5 rounded-[8px] py-1.5 transition-colors ${layer === id ? "bg-raised text-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "text-fg3 hover:bg-raised hover:text-fg"}`}
+                >
+                  <Icon
+                    size={15}
+                    strokeWidth={1.5}
+                    className={layer === id ? "text-accent" : ""}
+                  />
+                  <span className="text-[9px] leading-none font-medium">
+                    {label}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
         )}
       </nav>
 
@@ -273,60 +318,11 @@ export function Table({
             <Maximize size={16} strokeWidth={1.5} />
           </ZoomButton>
         </div>
-        <div className="hud absolute bottom-3 left-3 z-20 flex max-w-[calc(100%-24px)] flex-col items-start gap-2">
-          {isDm && (
-            <div
-              className="flex items-center gap-1 rounded-[10px] border border-line bg-card/90 p-1 backdrop-blur-sm"
-              role="radiogroup"
-              aria-label="Layer"
-            >
-              <Layers
-                size={14}
-                strokeWidth={1.5}
-                className="mx-1 text-fg3"
-                aria-hidden
-              />
-              {(
-                [
-                  [
-                    "map",
-                    "Map",
-                    MapIcon,
-                    "Map images: move, resize, lock, crop",
-                  ],
-                  [
-                    "gm",
-                    "GM",
-                    Shield,
-                    "GM layer: tokens and drawings only you can see",
-                  ],
-                  ["tokens", "Tokens", Users, "Token layer: what players see"],
-                ] as const
-              ).map(([id, label, Icon, hint]) => (
-                <button
-                  key={id}
-                  role="radio"
-                  aria-checked={layer === id}
-                  title={hint}
-                  onClick={() => switchLayer(id)}
-                  className={`flex h-7 items-center gap-1.5 rounded-[6px] px-2 text-[12px] transition-colors ${layer === id ? "bg-raised text-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "text-fg3 hover:text-fg"}`}
-                >
-                  <Icon
-                    size={14}
-                    strokeWidth={1.5}
-                    className={layer === id ? "text-accent" : ""}
-                  />
-                  {label}
-                </button>
-              ))}
-            </div>
-          )}
-          <PlayerPills
-            campaignId={campaignId}
-            members={campaign.members}
-            isDm={isDm}
-          />
-        </div>
+        <PlayerPills
+          campaignId={campaignId}
+          members={campaign.members}
+          isDm={isDm}
+        />
       </div>
 
       <aside
@@ -2107,7 +2103,7 @@ function PlayerPills({
   }, [open]);
 
   return (
-    <ul className="flex flex-wrap gap-1">
+    <ul className="hud absolute bottom-3 left-3 flex max-w-[calc(100%-24px)] flex-wrap gap-1">
       {members.map((m) => {
         const canKick = isDm && m.role !== "dm";
         const body = (
