@@ -445,6 +445,23 @@ function Board({
   const { grid } = useSettings();
   const isDm = campaign.me.role === "dm";
   const meId = campaign.me.userId;
+  const removeToken = useMutation(api.tokens.remove);
+  // Backspace/Delete removes the selected token, unless the person is typing somewhere.
+  useEffect(() => {
+    if (selected?.kind !== "token") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Delete" && e.key !== "Backspace") return;
+      const el = e.target as HTMLElement;
+      if (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
+      const t = tokens?.find((x) => x._id === selected.id);
+      if (!t || !(isDm || t.ownerId === meId || t.controllers.includes(meId))) return;
+      e.preventDefault();
+      void removeToken({ tokenId: t._id });
+      setSelected(null);
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [selected, tokens, isDm, meId, removeToken]);
 
   // Native listener: React's onWheel is passive and can't stop page zoom.
   useEffect(() => {
