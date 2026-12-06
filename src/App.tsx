@@ -87,7 +87,7 @@ function NameGate({ children }: { children: React.ReactNode }) {
         <Logo />
         <h1 className="mt-10 mb-2 font-serif text-[40px] leading-[1.08] tracking-[-0.01em]">What should the table call you</h1>
         <Field label="Username, shown to other players">
-          <input value={name} onChange={(e) => setValue(e.target.value)} placeholder="e.g. pibe" maxLength={24} autoFocus required />
+          <input value={name} onChange={(e) => setValue(e.target.value)} placeholder="e.g. John DnD" maxLength={24} autoFocus required />
         </Field>
         {error && <p className="text-[13px] text-neg">{error}</p>}
         <Button type="submit" variant="primary" size="lg" className="mt-2">
@@ -157,7 +157,7 @@ function SignIn() {
             <Field label="Username, shown to other players">
               <input
                 autoComplete="nickname"
-                placeholder="e.g. pibe"
+                placeholder="e.g. John DnD"
                 maxLength={24}
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
