@@ -15,7 +15,7 @@ type FrameStyle = {
 const TOKEN_FRAMES: readonly FrameStyle[] = [
   {
     id: "gold", // type 1: playable characters, warm gold-to-copper rim
-    label: "Player",
+    label: "Type 1",
     swatch: "linear-gradient(135deg, #ffd65a 0%, #e8a93a 40%, #9a4a17 100%)",
     rim: "linear-gradient(135deg, #ffe07a 0%, #f2b640 30%, #c9742a 62%, #8a3f14 100%)",
     inset: "6%",
@@ -25,7 +25,7 @@ const TOKEN_FRAMES: readonly FrameStyle[] = [
   },
   {
     id: "bronze", // type 2: NPCs, flat tan rim
-    label: "NPC",
+    label: "Type 2",
     swatch: "#b89c74",
     rim: "#b89c74",
     inset: "5.5%",
@@ -35,10 +35,10 @@ const TOKEN_FRAMES: readonly FrameStyle[] = [
   },
   {
     id: "silver", // type 3
-    label: "Silver",
+    label: "Type 3",
     swatch: "linear-gradient(135deg, #f8fafc 0%, #bcc7d6 48%, #536070 100%)",
     rim: "conic-gradient(from 215deg, #dde5ef, #536070, #f8fafc, #bcc7d6, #3e4a59, #dde5ef)",
-    inset: "8.5%",
+    inset: "6%",
     innerBg: "radial-gradient(circle at 35% 30%, #2b333d 0%, #161a1f 100%)",
     text: "#eef3f8",
     accent: "#f8fafc",
@@ -51,7 +51,7 @@ const BY_ID = Object.fromEntries(TOKEN_FRAMES.map((f) => [f.id, f])) as Record<
 >;
 
 /**
- * Circular character/map token disc with an optional Player, NPC or Silver frame.
+ * Circular character/map token disc with an optional Type 1, 2 or 3 frame.
  */
 export function TokenDisc({
   frame,
@@ -158,17 +158,17 @@ export function TokenDisc({
           <circle
             cx="50"
             cy="50"
-            r="41.8"
+            r="44.2"
             fill="none"
             stroke={meta.accent}
             strokeOpacity="0.45"
             strokeWidth="0.9"
           />
-          {/* Every frame gets the same plain silver-style detailing: rings plus top/bottom marks. */}
+          {/* Silver only: engraved rings plus top/bottom marks, sized to the 6% rim. */}
           <circle
             cx="50"
             cy="50"
-            r="47.6"
+            r="47.1"
             fill="none"
             stroke={meta.accent}
             strokeOpacity="0.55"
@@ -176,9 +176,9 @@ export function TokenDisc({
           />
           <line
             x1="50"
-            y1="1.5"
+            y1="1.3"
             x2="50"
-            y2="7.5"
+            y2="5.5"
             stroke={meta.accent}
             strokeOpacity="0.8"
             strokeWidth="1.4"
@@ -186,9 +186,9 @@ export function TokenDisc({
           />
           <line
             x1="50"
-            y1="92.5"
+            y1="94.5"
             x2="50"
-            y2="98.5"
+            y2="98.7"
             stroke={meta.accent}
             strokeOpacity="0.8"
             strokeWidth="1.4"
@@ -201,7 +201,7 @@ export function TokenDisc({
 }
 
 /**
- * Player, NPC and Silver frame picker for the character editor.
+ * Type 1/2/3 frame picker for the character editor.
  */
 export function TokenFramePicker({
   value,
