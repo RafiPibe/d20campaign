@@ -19,11 +19,28 @@ export type Settings = {
   drawColor: string;
   drawFill: string; // "" = no fill
   drawWidth: number;
+  imageSnap: boolean;
 };
 const KEY = "d20campaign.settings";
-const DEFAULTS: Settings = { dice3d: true, lowFx: false, grid: true, sideWidth: 340, sideCollapsed: false, theme: "dark",
-  measureShape: "line", measureSnap: "center", measureFade: "instant", coneAngle: 60, coneEnd: "flat", hudScale: 1,
-  drawKind: "free", drawColor: "#e5484d", drawFill: "", drawWidth: 6 };
+const DEFAULTS: Settings = {
+  dice3d: true,
+  lowFx: false,
+  grid: true,
+  sideWidth: 340,
+  sideCollapsed: false,
+  theme: "dark",
+  measureShape: "line",
+  measureSnap: "center",
+  measureFade: "instant",
+  coneAngle: 60,
+  coneEnd: "flat",
+  hudScale: 1,
+  drawKind: "free",
+  drawColor: "#e5484d",
+  drawFill: "",
+  drawWidth: 6,
+  imageSnap: true,
+};
 
 function read(): Settings {
   try {
@@ -49,11 +66,8 @@ export function setSettings(patch: Partial<Settings>) {
 }
 
 export function useSettings() {
-  return useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    getSettings,
-  );
+  return useSyncExternalStore((l) => {
+    listeners.add(l);
+    return () => listeners.delete(l);
+  }, getSettings);
 }

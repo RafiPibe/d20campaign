@@ -26,6 +26,8 @@ import {
   Brush,
   Map as MapIcon,
   Shield,
+  CornerUpLeft,
+  Magnet,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
@@ -40,6 +42,13 @@ import { CHARACTER_DRAG, Characters } from "./Characters";
 import { SettingsPanel } from "./SettingsPanel";
 import { setSettings, useSettings } from "./settings";
 import { cropEdge, FULL, type Crop, type Edge } from "./crop";
+import {
+  snapCrop,
+  snapMove,
+  snapResize,
+  type SnapContext,
+  type SnapGuides,
+} from "./snap";
 import { cumulativeSquares, FT_PER_SQ } from "./measure";
 import { MeasureOverlay, MeasurePanel, type Measurement } from "./MeasureTool";
 import { snapPoint } from "./shapes";
@@ -603,6 +612,7 @@ function Board({
     id: Id<"images">;
     box: Box;
     crop: Crop;
+    guides?: SnapGuides;
   } | null>(null);
   const [selected, setSelected] = useState<Selection>(null);
   const [cropping, setCropping] = useState(false);
@@ -1123,40 +1133,75 @@ function Board({
     );
 
   type Img = Box & { _id: Id<"images">; crop?: Crop };
-  // Drag a preview of the image, then write box and crop once on release.
+  const boxOf = (i: Img): Box => ({ x: i.x, y: i.y, w: i.w, h: i.h });
+  const snapCtx = (id: Id<"images">): SnapContext => ({
+    cell: CELL,
+    boardW: width,
+    boardH: height,
+    scale: view.s,
+    others: (images ?? []).filter((o) => o._id !== id).map(boxOf),
+  });
+  // Drag a preview of the image, then write box and crop once on release. Hold Alt to bypass snap.
   const imageDrag = (
     e: React.PointerEvent,
     i: Img,
-    next: (dx: number, dy: number) => { box: Box; crop: Crop },
+    next: (
+      dx: number,
+      dy: number,
+      snap: boolean,
+    ) => { box: Box; crop: Crop; guides?: SnapGuides },
   ) => {
     if (e.button !== 0) return;
+    let alt = e.altKey;
+    let last = { dx: 0, dy: 0 };
+    const snapOn = () => settings.imageSnap && !alt;
+    const onKey = (k: KeyboardEvent) => {
+      if (k.altKey === alt) return;
+      alt = k.altKey;
+      setPreview({ id: i._id, ...next(last.dx, last.dy, snapOn()) });
+    };
+    addEventListener("keydown", onKey);
+    addEventListener("keyup", onKey);
     dragBoard(
       e,
       view.s,
-      (dx, dy) => setPreview({ id: i._id, ...next(dx, dy) }),
       (dx, dy) => {
+        last = { dx, dy };
+        setPreview({ id: i._id, ...next(dx, dy, snapOn()) });
+      },
+      (dx, dy) => {
+        removeEventListener("keydown", onKey);
+        removeEventListener("keyup", onKey);
         setPreview(null);
-        if (dx || dy)
+        if (dx || dy) {
+          const res = next(dx, dy, snapOn());
           void updateImage({
             imageId: i._id,
-            ...next(dx, dy).box,
-            crop: next(dx, dy).crop,
+            ...res.box,
+            crop: res.crop,
           });
+        }
       },
     );
   };
-  const boxOf = (i: Img): Box => ({ x: i.x, y: i.y, w: i.w, h: i.h });
   const imageDown = (e: React.PointerEvent, i: Img) => {
     if (e.button !== 0 || space.current || tool !== "select") return; // let the board pan or measure
     setSelected({ kind: "image", id: i._id });
-    imageDrag(e, i, (dx, dy) => ({
-      box: { ...boxOf(i), x: i.x + dx, y: i.y + dy },
-      crop: i.crop ?? FULL,
-    }));
+    imageDrag(e, i, (dx, dy, snap) => {
+      const raw = { ...boxOf(i), x: i.x + dx, y: i.y + dy };
+      return snap
+        ? { ...snapMove(raw, snapCtx(i._id)), crop: i.crop ?? FULL }
+        : { box: raw, crop: i.crop ?? FULL };
+    });
   };
   // Corner handle keeps the picture's shape.
   const imageResize = (e: React.PointerEvent, i: Img) =>
-    imageDrag(e, i, (dx) => {
+    imageDrag(e, i, (dx, _dy, snap) => {
+      if (snap)
+        return {
+          ...snapResize(boxOf(i), dx, snapCtx(i._id)),
+          crop: i.crop ?? FULL,
+        };
       const w = Math.max(16, i.w + dx);
       return {
         box: { ...boxOf(i), w, h: (w * i.h) / i.w },
@@ -1165,14 +1210,12 @@ function Board({
     });
   // Edge handles trim the picture without stretching it.
   const imageCrop = (e: React.PointerEvent, i: Img, edge: Edge) =>
-    imageDrag(e, i, (dx, dy) =>
-      cropEdge(
-        boxOf(i),
-        i.crop ?? FULL,
-        edge,
-        edge === "left" || edge === "right" ? dx : dy,
-      ),
-    );
+    imageDrag(e, i, (dx, dy, snap) => {
+      const delta = edge === "left" || edge === "right" ? dx : dy;
+      return snap
+        ? snapCrop(boxOf(i), i.crop ?? FULL, edge, delta, snapCtx(i._id))
+        : cropEdge(boxOf(i), i.crop ?? FULL, edge, delta);
+    });
 
   // A locked image passes drags through to panning; a quick second press selects it.
   // (Not onDoubleClick: the pan's pointer capture sends the click to the board instead.)
@@ -1583,6 +1626,36 @@ function Board({
             }}
           />
         )}
+        {preview?.guides && (
+          <div className="pointer-events-none absolute inset-0 z-30">
+            {preview.guides.x !== undefined && (
+              <div
+                className="absolute top-0 bg-accent"
+                style={{
+                  left: preview.guides.x,
+                  width: 1.5 / view.s,
+                  height,
+                }}
+              />
+            )}
+            {preview.guides.y !== undefined && (
+              <div
+                className="absolute left-0 bg-accent"
+                style={{
+                  top: preview.guides.y,
+                  height: 1.5 / view.s,
+                  width,
+                }}
+              />
+            )}
+            {preview.guides.origin && (
+              <div
+                className="absolute top-0 left-0 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-deep bg-accent"
+                style={{ scale: 1 / view.s }}
+              />
+            )}
+          </div>
+        )}
       </div>
       {selectedIds.length === 1 && !selectedDrawings.length && tokens && (
         <TokenActions
@@ -1659,6 +1732,18 @@ function Board({
           image={images.find((i) => i._id === selected.id)}
           cropping={cropping}
           setCropping={setCropping}
+          onSnapTopLeft={() => {
+            const img = images.find((i) => i._id === selected.id);
+            if (img && !img.locked && (img.x !== 0 || img.y !== 0))
+              void updateImage({
+                imageId: img._id,
+                x: 0,
+                y: 0,
+                w: img.w,
+                h: img.h,
+                crop: img.crop,
+              });
+          }}
           onDone={() => setSelected(null)}
         />
       )}
@@ -1670,15 +1755,18 @@ function ImageActions({
   image,
   cropping,
   setCropping,
+  onSnapTopLeft,
   onDone,
 }: {
   image: { _id: Id<"images">; locked?: boolean } | undefined;
   cropping: boolean;
   setCropping: (on: boolean) => void;
+  onSnapTopLeft: () => void;
   onDone: () => void;
 }) {
   const remove = useMutation(api.images.remove);
   const setLocked = useMutation(api.images.setLocked);
+  const { imageSnap } = useSettings();
   if (!image) return null;
   return (
     <div className="pointer-events-none absolute inset-x-0 top-3 z-40 flex justify-center">
@@ -1709,15 +1797,41 @@ function ImageActions({
           {image.locked ? "Unlock" : "Lock"}
         </Button>
         {!image.locked && (
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-pressed={cropping}
-            onClick={() => setCropping(!cropping)}
-          >
-            <CropIcon size={16} strokeWidth={1.5} />
-            {cropping ? "Done cropping" : "Crop"}
-          </Button>
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-pressed={cropping}
+              onClick={() => setCropping(!cropping)}
+            >
+              <CropIcon size={16} strokeWidth={1.5} />
+              {cropping ? "Done cropping" : "Crop"}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              title="Snap image to the top-left corner of the board (0, 0)"
+              onClick={onSnapTopLeft}
+            >
+              <CornerUpLeft size={16} strokeWidth={1.5} />
+              Top-left
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-pressed={imageSnap}
+              title="Snap images to top-left, board edges, grid, and other images (hold Alt while dragging to bypass)"
+              className={imageSnap ? "bg-raised text-fg" : ""}
+              onClick={() => setSettings({ imageSnap: !imageSnap })}
+            >
+              <Magnet
+                size={16}
+                strokeWidth={1.5}
+                className={imageSnap ? "text-accent" : ""}
+              />
+              Snap
+            </Button>
+          </>
         )}
         <Button
           variant="danger"
@@ -1944,11 +2058,18 @@ function MapImages({
       // Big maps start as wide as the board; small props keep their own size.
       const w = Math.min(width, size.cols * CELL);
       const h = (w * height) / width;
+      const fullWidth = width >= size.cols * CELL;
+      const x = fullWidth
+        ? n * CELL
+        : Math.max(0, Math.round((cx - w / 2) / CELL) * CELL) + n * CELL;
+      const y = fullWidth
+        ? n * CELL
+        : Math.max(0, Math.round((cy - h / 2) / CELL) * CELL) + n * CELL;
       await add({
         campaignId,
         storageId,
-        x: cx - w / 2 + n * 24,
-        y: cy - h / 2 + n * 24,
+        x,
+        y,
         w,
         h,
       });
