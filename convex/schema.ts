@@ -51,5 +51,7 @@ export default defineSchema({
     toDm: v.boolean(), // whisper or GM roll: only the author and the DM see it
     gmOnly: v.optional(v.boolean()), // GM roll: the roller sees that they rolled, only the DM sees the result
     selfOnly: v.optional(v.boolean()), // secret roll: only the roller sees it, not even the DM
+    toUserId: v.optional(v.id("users")), // whisper to one player: only sender and recipient see it
+    toName: v.optional(v.string()),
   }).index("by_campaignId", ["campaignId"]),
 });

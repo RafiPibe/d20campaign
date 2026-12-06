@@ -15,6 +15,7 @@ import type * as dice from "../dice.js";
 import type * as messages from "../messages.js";
 import type * as tokens from "../tokens.js";
 import type * as users from "../users.js";
+import type * as whisper from "../whisper.js";
 
 import type {
   ApiFromModules,
@@ -30,6 +31,7 @@ declare const fullApi: ApiFromModules<{
   messages: typeof messages;
   tokens: typeof tokens;
   users: typeof users;
+  whisper: typeof whisper;
 }>;
 
 /**

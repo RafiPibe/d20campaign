@@ -17,7 +17,7 @@ node --test tests/*.ts   # dice parser tests
 - `/r 1d20+5 stealth` rolls for everyone
 - `/gr 2d6` is a GM roll: only the DM sees the result
 - `/sr 1d20` is a secret roll: only you see it
-- `/w text` whispers to the DM
+- `/w Name text` whispers to that player, and only you two see it. Without a matching name, `/w text` goes to the DM
 
 The dice roller on the left rail sends the same rolls with one click. New rolls tumble as 3D dice on the map (d4 to d20) and land on the server's result before the card appears in chat.
 
