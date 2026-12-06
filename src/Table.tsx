@@ -945,6 +945,8 @@ function Board({
                   strokeLinejoin="round"
                   vectorEffect="non-scaling-stroke"
                 />
+                {/* Tail dot where the move started; the arrowhead marks where it ends. */}
+                <circle cx={line[0].x} cy={line[0].y} r={6 / view.s} fill="var(--color-accent)" />
                 {len > 1 && <polygon points={arrow.map((p) => `${p.x},${p.y}`).join(" ")} fill="var(--color-accent)" />}
               </svg>
               {ruler.waypoints.map((w, i) => {
