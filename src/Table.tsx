@@ -452,6 +452,9 @@ function Board({
   // Selection box while dragging on empty map, in board pixels.
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const space = useRef(false);
+  // Hand cursor only while it means something: Hand tool, Space held, or mid-pan.
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [panning, setPanning] = useState(false);
   // Measuring line for the token being dragged; right-click mid-drag adds waypoints (in grid cells).
   const [ruler, setRuler] = useState<{
     tokenId: Id<"tokens">;
@@ -484,6 +487,7 @@ function Board({
       if (typing(e)) return;
       if (e.key === " ") {
         space.current = true;
+        if (!e.repeat) setSpaceHeld(true);
         e.preventDefault();
       } else if (e.key === "Escape") {
         setSelected(null);
@@ -496,7 +500,10 @@ function Board({
       }
     };
     const up = (e: KeyboardEvent) => {
-      if (e.key === " ") space.current = false;
+      if (e.key === " ") {
+        space.current = false;
+        setSpaceHeld(false);
+      }
     };
     addEventListener("keydown", down);
     addEventListener("keyup", up);
@@ -596,6 +603,7 @@ function Board({
   };
 
   const panStart = (e: React.PointerEvent) => {
+    setPanning(true);
     const sx = e.clientX - view.x;
     const sy = e.clientY - view.y;
     const el = e.currentTarget as HTMLElement;
@@ -605,6 +613,7 @@ function Board({
     const onUp = () => {
       el.removeEventListener("pointermove", onMove);
       el.removeEventListener("pointerup", onUp);
+      setPanning(false);
     };
     el.addEventListener("pointermove", onMove);
     el.addEventListener("pointerup", onUp);
@@ -763,7 +772,7 @@ function Board({
   return (
     <div
       ref={ref}
-      className="absolute inset-0 cursor-grab touch-none overflow-hidden bg-page select-none active:cursor-grabbing"
+      className={`absolute inset-0 touch-none overflow-hidden bg-page select-none ${panning ? "cursor-grabbing" : tool === "pan" || spaceHeld ? "cursor-grab" : "cursor-default"}`}
       onPointerDown={boardDown}
       onContextMenu={(e) => e.preventDefault()}
       // Middle-click would start the browser's auto-scroll instead of panning.
