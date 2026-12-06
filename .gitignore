@@ -27,3 +27,6 @@ dist-ssr
 .claude
 .agents
 skills-lock.json
+CLAUDE.md
+AGENTS.md
+convex/_generated/ai/
