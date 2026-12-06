@@ -2,6 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { requireMember } from "./access";
+import { tokenFrameValidator } from "./schema";
 
 const MAX = 200;
 
@@ -14,16 +15,28 @@ export const list = query({
       .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
       .take(MAX);
     // Players only see the characters they control.
-    const mine = me.role === "dm" ? all : all.filter((c) => c.controllers.includes(me.userId));
+    const mine =
+      me.role === "dm"
+        ? all
+        : all.filter((c) => c.controllers.includes(me.userId));
     return await Promise.all(
-      mine.map(async (c) => ({ ...c, imageUrl: c.imageId ? await ctx.storage.getUrl(c.imageId) : null })),
+      mine.map(async (c) => ({
+        ...c,
+        frame: c.frame ?? ("bronze" as const),
+        imageUrl: c.imageId ? await ctx.storage.getUrl(c.imageId) : null,
+      })),
     );
   },
 });
 
 export const create = mutation({
-  args: { campaignId: v.id("campaigns"), name: v.string(), folder: v.optional(v.string()) },
-  handler: async (ctx, { campaignId, name, folder }) => {
+  args: {
+    campaignId: v.id("campaigns"),
+    name: v.string(),
+    folder: v.optional(v.string()),
+    frame: v.optional(tokenFrameValidator),
+  },
+  handler: async (ctx, { campaignId, name, folder, frame }) => {
     await requireMember(ctx, campaignId, "dm");
     const count = (
       await ctx.db
@@ -31,11 +44,13 @@ export const create = mutation({
         .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
         .take(MAX)
     ).length;
-    if (count >= MAX) throw new ConvexError(`A campaign can hold ${MAX} characters`);
+    if (count >= MAX)
+      throw new ConvexError(`A campaign can hold ${MAX} characters`);
     return await ctx.db.insert("characters", {
       campaignId,
       name: name.trim().slice(0, 40) || "New character",
       folder: folder?.trim().slice(0, 40) || undefined,
+      frame: frame ?? "bronze",
       controllers: [],
     });
   },
@@ -53,22 +68,29 @@ export const update = mutation({
     characterId: v.id("characters"),
     name: v.optional(v.string()),
     folder: v.optional(v.string()), // "" moves it out of any folder
+    frame: v.optional(tokenFrameValidator),
     controllers: v.optional(v.array(v.id("users"))),
   },
-  handler: async (ctx, { characterId, name, folder, controllers }) => {
+  handler: async (ctx, { characterId, name, folder, frame, controllers }) => {
     const c = await loadForDm(ctx, characterId);
     if (controllers) {
       for (const userId of controllers) {
         const member = await ctx.db
           .query("members")
-          .withIndex("by_campaignId_and_userId", (q) => q.eq("campaignId", c.campaignId).eq("userId", userId))
+          .withIndex("by_campaignId_and_userId", (q) =>
+            q.eq("campaignId", c.campaignId).eq("userId", userId),
+          )
           .unique();
-        if (!member) throw new ConvexError("That player isn't in this campaign");
+        if (!member)
+          throw new ConvexError("That player isn't in this campaign");
       }
     }
     await ctx.db.patch("characters", characterId, {
       ...(name !== undefined && { name: name.trim().slice(0, 40) || c.name }),
-      ...(folder !== undefined && { folder: folder.trim().slice(0, 40) || undefined }),
+      ...(folder !== undefined && {
+        folder: folder.trim().slice(0, 40) || undefined,
+      }),
+      ...(frame !== undefined && { frame }),
       ...(controllers && { controllers: [...new Set(controllers)] }),
     });
   },
@@ -87,7 +109,10 @@ export const setImage = mutation({
   handler: async (ctx, { characterId, storageId }) => {
     const c = await loadForDm(ctx, characterId);
     const meta = await ctx.db.system.get("_storage", storageId);
-    if (!meta?.contentType?.startsWith("image/") || meta.size > 5 * 1024 * 1024) {
+    if (
+      !meta?.contentType?.startsWith("image/") ||
+      meta.size > 5 * 1024 * 1024
+    ) {
       await ctx.storage.delete(storageId);
       throw new ConvexError("Use an image under 5 MB");
     }
@@ -104,7 +129,8 @@ export const remove = mutation({
       .query("tokens")
       .withIndex("by_campaignId", (q) => q.eq("campaignId", c.campaignId))
       .take(500);
-    for (const t of tokens) if (t.characterId === characterId) await ctx.db.delete("tokens", t._id);
+    for (const t of tokens)
+      if (t.characterId === characterId) await ctx.db.delete("tokens", t._id);
     await ctx.db.delete("characters", characterId);
     if (c.imageId) await ctx.storage.delete(c.imageId);
   },

@@ -39,6 +39,7 @@ import { Button, Field } from "./ui";
 import { errorText } from "./errors";
 import { compressImage } from "./compress";
 import { CHARACTER_DRAG, Characters } from "./Characters";
+import { TokenDisc, type TokenFrame } from "./TokenFrame";
 import { SettingsPanel } from "./SettingsPanel";
 import { setSettings, useSettings } from "./settings";
 import { cropEdge, FULL, type Crop, type Edge } from "./crop";
@@ -471,6 +472,7 @@ function dragBoard(
 type Box = { x: number; y: number; w: number; h: number };
 type Token = Doc<"tokens"> & {
   controllers: Id<"users">[];
+  frame?: TokenFrame;
   imageUrl: string | null;
 };
 type Tool = "select" | "pan" | "measure" | "draw";
@@ -1446,6 +1448,7 @@ function Board({
           return (
             <div
               key={t._id}
+              data-frame={t.frame}
               onPointerDown={(e) => tokenDown(e, t)}
               className={`group absolute grid place-items-center p-1 ${onLayer(t.hidden) ? "" : "pointer-events-none"} ${mine ? "cursor-move" : "cursor-default"} ${d ? "z-20" : isSel ? "z-[15]" : t.hidden ? "z-[5]" : "z-10"}`}
               style={{
@@ -1458,25 +1461,17 @@ function Board({
                 opacity: t.hidden ? 0.5 : 1,
               }}
             >
-              <div
-                className={`grid size-full place-items-center overflow-hidden rounded-full border-[3px] bg-card font-semibold shadow-[0_2px_8px_rgba(0,0,0,0.5)] ${isSel ? "outline-[3px] outline-offset-2 outline-[#3b82f6]" : ""}`}
-                style={{
-                  borderColor: t.color,
-                  fontSize: px * 0.3,
-                  rotate: `${turn?.id === t._id ? turn.deg : (t.rotation ?? 0)}deg`,
-                }}
-              >
-                {t.imageUrl ? (
-                  <img
-                    src={t.imageUrl}
-                    alt=""
-                    draggable={false}
-                    className="size-full rounded-full object-cover select-none"
-                  />
-                ) : (
-                  initials(t.name)
-                )}
-              </div>
+              <TokenDisc
+                frame={t.frame}
+                imageUrl={t.imageUrl}
+                label={initials(t.name)}
+                fallbackColor={t.color}
+                size={px}
+                fontSize={px * 0.3}
+                rotation={turn?.id === t._id ? turn.deg : (t.rotation ?? 0)}
+                selected={isSel}
+                className="size-full"
+              />
               <span
                 className={`pointer-events-none absolute top-full mt-1 rounded-[6px] bg-deep/90 px-2 py-0.5 text-[16px] whitespace-nowrap transition-opacity ${isSel || d ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
               >

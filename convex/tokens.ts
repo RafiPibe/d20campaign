@@ -22,6 +22,7 @@ export const list = query({
           ...t,
           name: c?.name ?? t.name,
           controllers: c?.controllers ?? [],
+          frame: c ? (c.frame ?? ("bronze" as const)) : undefined,
           imageUrl: c?.imageId ? await ctx.storage.getUrl(c.imageId) : null,
         };
       }),

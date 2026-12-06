@@ -14,6 +14,12 @@ export const rollValidator = v.object({
   total: v.number(),
 });
 
+export const tokenFrameValidator = v.union(
+  v.literal("gold"),
+  v.literal("silver"),
+  v.literal("bronze"),
+);
+
 export default defineSchema({
   users: defineTable({ name: v.optional(v.string()) }), // public display name
   campaigns: defineTable({
@@ -50,6 +56,7 @@ export default defineSchema({
     name: v.string(),
     folder: v.optional(v.string()),
     imageId: v.optional(v.id("_storage")),
+    frame: v.optional(tokenFrameValidator),
     controllers: v.array(v.id("users")),
   }).index("by_campaignId", ["campaignId"]),
   // Map layer: pictures the DM places, moves and resizes. Position and size in board pixels.
@@ -61,13 +68,20 @@ export default defineSchema({
     w: v.number(),
     h: v.number(),
     locked: v.optional(v.boolean()), // can't be moved or resized until unlocked
-    crop: v.optional(v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() })), // visible part, fractions 0..1
+    crop: v.optional(
+      v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() }),
+    ), // visible part, fractions 0..1
   }).index("by_campaignId", ["campaignId"]),
   // Scribbles on the map. Anyone draws; the DM deletes any, players only their own.
   drawings: defineTable({
     campaignId: v.id("campaigns"),
     userId: v.id("users"),
-    kind: v.union(v.literal("free"), v.literal("line"), v.literal("rect"), v.literal("ellipse")),
+    kind: v.union(
+      v.literal("free"),
+      v.literal("line"),
+      v.literal("rect"),
+      v.literal("ellipse"),
+    ),
     points: v.array(v.number()), // flat [x0, y0, x1, y1, ...] in board pixels
     color: v.string(),
     fill: v.optional(v.string()),
