@@ -19,7 +19,8 @@ export default defineSchema({
   campaigns: defineTable({
     name: v.string(),
     joinCode: v.string(),
-    gridCells: v.number(), // map width in grid squares
+    gridCells: v.number(), // board width in grid squares
+    gridRows: v.optional(v.number()), // board height; unset = grows to cover the map images
   }).index("by_joinCode", ["joinCode"]),
   // Role lives here, not on the user: the same account can DM one game and play in another.
   members: defineTable({

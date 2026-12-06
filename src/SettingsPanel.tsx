@@ -2,10 +2,10 @@ import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { api } from "../convex/_generated/api";
 import { errorText } from "./errors";
-import { setSettings, useSettings, type Settings } from "./settings";
+import { setSettings, useSettings } from "./settings";
 import { Button, Field } from "./ui";
 
-const TOGGLES: { key: keyof Settings; label: string; hint: string }[] = [
+const TOGGLES: { key: "dice3d" | "lowFx" | "grid"; label: string; hint: string }[] = [
   { key: "dice3d", label: "3D dice", hint: "Dice tumble on the map before results show in chat" },
   { key: "lowFx", label: "Reduce effects", hint: "No blur, shadows or animations. Easier on older laptops" },
   { key: "grid", label: "Grid lines", hint: "Show the square grid over the map" },

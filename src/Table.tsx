@@ -18,6 +18,8 @@ import {
   MessageSquare,
   Users,
   Settings as SettingsIcon,
+  PanelRightClose,
+  PanelRightOpen,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
@@ -30,24 +32,78 @@ import { errorText } from "./errors";
 import { compressImage } from "./compress";
 import { CHARACTER_DRAG, Characters } from "./Characters";
 import { SettingsPanel } from "./SettingsPanel";
-import { useSettings } from "./settings";
+import { setSettings, useSettings } from "./settings";
 import { cropEdge, FULL, type Crop, type Edge } from "./crop";
 
 const CELL = 70; // px per grid square at zoom 1
 
 type Campaign = NonNullable<ReturnType<typeof useCampaign>>;
-const useCampaign = (campaignId: Id<"campaigns">) => useQuery(api.campaigns.get, { campaignId });
+const useCampaign = (campaignId: Id<"campaigns">) =>
+  useQuery(api.campaigns.get, { campaignId });
 
-export function Table({ campaignId, onLeave }: { campaignId: Id<"campaigns">; onLeave: () => void }) {
+export function Table({
+  campaignId,
+  onLeave,
+}: {
+  campaignId: Id<"campaigns">;
+  onLeave: () => void;
+}) {
   const campaign = useCampaign(campaignId);
   const images = useQuery(api.images.list, { campaignId });
   const rolls = useRollQueue(campaignId);
   const [panel, setPanel] = useState<"dice" | "token" | "map" | null>(null);
   const [view, setView] = useState({ x: 48, y: 48, s: 0.8 });
   const [side, setSide] = useState<"chat" | "characters" | "settings">("chat");
+  const mapArea = useRef<HTMLDivElement>(null);
+  const { sideWidth, sideCollapsed } = useSettings();
+  const [dragWidth, setDragWidth] = useState<number | null>(null);
+  // Drag the sidebar's left edge to resize it; saved once on release.
+  const resizeSide = (e: React.PointerEvent) => {
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const startX = e.clientX;
+    const clamp = (w: number) =>
+      Math.round(Math.min(Math.max(260, w), Math.min(720, innerWidth - 360)));
+    let w = sideWidth;
+    const move = (m: PointerEvent) =>
+      setDragWidth((w = clamp(sideWidth - (m.clientX - startX))));
+    const up = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      setSettings({ sideWidth: w });
+      setDragWidth(null);
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+  };
 
-  if (campaign === undefined) return <div className="grid h-dvh place-items-center text-fg3">Loading table</div>;
+  if (campaign === undefined)
+    return (
+      <div className="grid h-dvh place-items-center text-fg3">
+        Loading table
+      </div>
+    );
   const isDm = campaign.me.role === "dm";
+  // Zoom and centre so the whole play area is in view.
+  const fit = () => {
+    const r = mapArea.current!.getBoundingClientRect();
+    const { cols, rows } = boardSize(campaign, images);
+    const s = Math.min(
+      3,
+      Math.max(
+        0.02,
+        Math.min(
+          (r.width - 96) / (cols * CELL),
+          (r.height - 96) / (rows * CELL),
+        ),
+      ),
+    );
+    setView({
+      s,
+      x: (r.width - cols * CELL * s) / 2,
+      y: (r.height - rows * CELL * s) / 2,
+    });
+  };
   // Center of the visible map, in grid cells, for placing new tokens.
   const center = () => ({
     x: Math.floor((innerWidth / 2 - 48 - view.x) / (CELL * view.s)),
@@ -55,30 +111,60 @@ export function Table({ campaignId, onLeave }: { campaignId: Id<"campaigns">; on
   });
 
   return (
-    <div className="grid h-dvh grid-cols-[48px_1fr] grid-rows-[1fr_auto] overflow-hidden md:grid-cols-[48px_1fr_340px] md:grid-rows-1">
-      <nav className="flex flex-col items-center gap-1 border-r border-line bg-deep py-2" aria-label="Tools">
+    <div
+      className="grid h-dvh grid-cols-[48px_1fr] grid-rows-[1fr_auto] overflow-hidden md:grid-cols-[48px_1fr_var(--side)] md:grid-rows-1"
+      style={
+        {
+          "--side": sideCollapsed ? "48px" : `${dragWidth ?? sideWidth}px`,
+        } as React.CSSProperties
+      }
+    >
+      <nav
+        className="flex flex-col items-center gap-1 border-r border-line bg-deep py-2"
+        aria-label="Tools"
+      >
         <RailButton label="Back to campaigns" onClick={onLeave}>
           <ArrowLeft size={18} strokeWidth={1.5} />
         </RailButton>
         <div className="my-2 h-px w-6 bg-line" />
-        <RailButton label="Dice roller" active={panel === "dice"} onClick={() => setPanel(panel === "dice" ? null : "dice")}>
+        <RailButton
+          label="Dice roller"
+          active={panel === "dice"}
+          onClick={() => setPanel(panel === "dice" ? null : "dice")}
+        >
           <Dices size={18} strokeWidth={1.5} />
         </RailButton>
-        <RailButton label="Add token" active={panel === "token"} onClick={() => setPanel(panel === "token" ? null : "token")}>
+        <RailButton
+          label="Add token"
+          active={panel === "token"}
+          onClick={() => setPanel(panel === "token" ? null : "token")}
+        >
           <UserPlus size={18} strokeWidth={1.5} />
         </RailButton>
         {isDm && (
-          <RailButton label="Map images" active={panel === "map"} onClick={() => setPanel(panel === "map" ? null : "map")}>
+          <RailButton
+            label="Map images"
+            active={panel === "map"}
+            onClick={() => setPanel(panel === "map" ? null : "map")}
+          >
             <ImageUp size={18} strokeWidth={1.5} />
           </RailButton>
         )}
       </nav>
 
-      <div className="relative min-h-0">
-        <Board campaignId={campaignId} campaign={campaign} view={view} setView={setView} />
+      <div className="relative min-h-0" ref={mapArea}>
+        <Board
+          campaignId={campaignId}
+          campaign={campaign}
+          view={view}
+          setView={setView}
+        />
         <DiceTray message={rolls.current} onDone={rolls.done} />
         {isDm && images?.length === 0 && panel === null && (
-          <Button className="absolute top-3 left-3" onClick={() => setPanel("map")}>
+          <Button
+            className="absolute top-3 left-3"
+            onClick={() => setPanel("map")}
+          >
             <ImageUp size={16} strokeWidth={1.5} />
             Add map images
           </Button>
@@ -90,23 +176,41 @@ export function Table({ campaignId, onLeave }: { campaignId: Id<"campaigns">; on
         )}
         {panel === "token" && (
           <Popover onClose={() => setPanel(null)}>
-            <AddToken campaignId={campaignId} campaign={campaign} at={center} onDone={() => setPanel(null)} />
+            <AddToken
+              campaignId={campaignId}
+              campaign={campaign}
+              at={center}
+              onDone={() => setPanel(null)}
+            />
           </Popover>
         )}
         {panel === "map" && (
           <Popover onClose={() => setPanel(null)}>
-            <MapImages campaignId={campaignId} gridCells={campaign.gridCells} view={view} onDone={() => setPanel(null)} />
+            <MapImages
+              campaignId={campaignId}
+              size={boardSize(campaign, images)}
+              view={view}
+              onDone={() => setPanel(null)}
+            />
           </Popover>
         )}
         <div className="absolute top-3 right-3 flex flex-col overflow-hidden rounded-[10px] border border-line bg-card/90 backdrop-blur-sm">
-          <ZoomButton label="Zoom in" onClick={() => setView((v) => zoomAt(v, 1.25))}>
+          <ZoomButton
+            label="Zoom in"
+            onClick={() => setView((v) => zoomAt(v, 1.25))}
+          >
             <Plus size={16} strokeWidth={1.5} />
           </ZoomButton>
-          <span className="py-1 text-center text-[11px] text-fg3 tabular-nums">{Math.round(view.s * 100)}%</span>
-          <ZoomButton label="Zoom out" onClick={() => setView((v) => zoomAt(v, 0.8))}>
+          <span className="py-1 text-center text-[11px] text-fg3 tabular-nums">
+            {Math.round(view.s * 100)}%
+          </span>
+          <ZoomButton
+            label="Zoom out"
+            onClick={() => setView((v) => zoomAt(v, 0.8))}
+          >
             <Minus size={16} strokeWidth={1.5} />
           </ZoomButton>
-          <ZoomButton label="Reset view" onClick={() => setView({ x: 48, y: 48, s: 0.8 })}>
+          <ZoomButton label="Fit board" onClick={fit}>
             <Maximize size={16} strokeWidth={1.5} />
           </ZoomButton>
         </div>
@@ -116,58 +220,127 @@ export function Table({ campaignId, onLeave }: { campaignId: Id<"campaigns">; on
               key={m.userId}
               className="flex h-8 items-center gap-2 rounded-[8px] border border-line bg-card/90 px-3 text-[13px] backdrop-blur-sm"
             >
-              <span className="size-2 rounded-full" style={{ background: m.color }} />
+              <span
+                className="size-2 rounded-full"
+                style={{ background: m.color }}
+              />
               {m.name}
-              {m.role === "dm" && <span className="text-[12px] text-fg3">DM</span>}
+              {m.role === "dm" && (
+                <span className="text-[12px] text-fg3">DM</span>
+              )}
             </li>
           ))}
         </ul>
       </div>
 
-      <aside className="col-span-2 flex h-[45dvh] min-h-0 flex-col border-t border-line bg-deep md:col-span-1 md:h-auto md:border-t-0 md:border-l">
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4">
-          <h1 className="flex-1 truncate font-medium">{campaign.name}</h1>
-          {campaign.joinCode && <JoinCode code={campaign.joinCode} />}
-        </header>
-        <div className="grid shrink-0 grid-cols-3 gap-1 border-b border-line p-2" role="tablist" aria-label="Sidebar">
-          {(
-            [
-              ["chat", "Chat", MessageSquare],
-              ["characters", "Characters", Users],
-              ["settings", "Settings", SettingsIcon],
-            ] as const
-          ).map(([id, label, Icon]) => (
+      <aside
+        className={`relative col-span-2 flex min-h-0 flex-col border-t border-line bg-deep md:col-span-1 md:h-auto md:border-t-0 md:border-l ${sideCollapsed ? "h-12" : "h-[45dvh]"}`}
+      >
+        {!sideCollapsed && (
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize sidebar"
+            onPointerDown={resizeSide}
+            className="absolute inset-y-0 -left-1 z-10 hidden w-2 cursor-col-resize transition-colors hover:bg-accent/40 md:block"
+          />
+        )}
+        {sideCollapsed && (
+          <button
+            aria-label="Show sidebar"
+            title="Show sidebar"
+            onClick={() => setSettings({ sideCollapsed: false })}
+            className="flex h-12 w-full items-center justify-center gap-2 text-[13px] text-fg2 transition-colors hover:bg-raised hover:text-fg md:h-14"
+          >
+            <PanelRightOpen size={18} strokeWidth={1.5} />
+            <span className="md:hidden">Show chat</span>
+          </button>
+        )}
+        <div className={sideCollapsed ? "hidden" : "contents"}>
+          <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4">
+            <h1 className="flex-1 truncate font-medium">{campaign.name}</h1>
+            {campaign.joinCode && <JoinCode code={campaign.joinCode} />}
             <button
-              key={id}
-              role="tab"
-              aria-selected={side === id}
-              onClick={() => setSide(id)}
-              className={`flex h-8 items-center justify-center gap-2 rounded-[8px] text-[13px] transition-colors ${side === id ? "bg-raised text-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "text-fg3 hover:text-fg"}`}
+              aria-label="Minimise sidebar"
+              title="Minimise sidebar"
+              onClick={() => setSettings({ sideCollapsed: true })}
+              className="grid size-8 place-items-center rounded-[8px] text-fg3 transition-colors hover:bg-raised hover:text-fg"
             >
-              <Icon size={16} strokeWidth={1.5} />
-              {label}
+              <PanelRightClose size={18} strokeWidth={1.5} />
             </button>
-          ))}
+          </header>
+          <div
+            className="grid shrink-0 grid-cols-3 gap-1 border-b border-line p-2"
+            role="tablist"
+            aria-label="Sidebar"
+          >
+            {(
+              [
+                ["chat", "Chat", MessageSquare],
+                ["characters", "Characters", Users],
+                ["settings", "Settings", SettingsIcon],
+              ] as const
+            ).map(([id, label, Icon]) => (
+              <button
+                key={id}
+                role="tab"
+                aria-selected={side === id}
+                onClick={() => setSide(id)}
+                className={`flex h-8 items-center justify-center gap-2 rounded-[8px] text-[13px] transition-colors ${side === id ? "bg-raised text-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "text-fg3 hover:text-fg"}`}
+              >
+                <Icon size={16} strokeWidth={1.5} />
+                {label}
+              </button>
+            ))}
+          </div>
+          {/* Chat stays mounted so a half-typed message survives switching tabs. */}
+          <div className={side === "chat" ? "contents" : "hidden"}>
+            <Chat campaignId={campaignId} hidden={rolls.hidden} />
+          </div>
+          {side === "characters" && (
+            <Characters
+              campaignId={campaignId}
+              isDm={isDm}
+              members={campaign.members}
+            />
+          )}
+          {side === "settings" && <SettingsPanel />}
         </div>
-        {/* Chat stays mounted so a half-typed message survives switching tabs. */}
-        <div className={side === "chat" ? "contents" : "hidden"}>
-          <Chat campaignId={campaignId} hidden={rolls.hidden} />
-        </div>
-        {side === "characters" && <Characters campaignId={campaignId} isDm={isDm} members={campaign.members} />}
-        {side === "settings" && <SettingsPanel />}
       </aside>
     </div>
   );
 }
 
+// Board size in squares. Without an explicit height it grows to cover the lowest image.
+function boardSize(
+  campaign: Campaign,
+  images: { y: number; h: number }[] | undefined,
+) {
+  const cols = campaign.gridCells;
+  const rows =
+    campaign.gridRows ??
+    Math.max(cols, ...(images ?? []).map((i) => Math.ceil((i.y + i.h) / CELL)));
+  return { cols, rows };
+}
+
 // Zoom around the board's top-left visible area; wheel zoom handles cursor-anchored zoom.
-function zoomAt(v: { x: number; y: number; s: number }, f: number, px = 200, py = 200) {
-  const s = Math.min(3, Math.max(0.2, v.s * f));
+function zoomAt(
+  v: { x: number; y: number; s: number },
+  f: number,
+  px = 200,
+  py = 200,
+) {
+  const s = Math.min(3, Math.max(0.02, v.s * f));
   return { s, x: px - ((px - v.x) * s) / v.s, y: py - ((py - v.y) * s) / v.s };
 }
 
 // Pointer drag in board pixels (screen movement divided by zoom). One write on release.
-function dragBoard(e: React.PointerEvent, scale: number, onMove: (dx: number, dy: number) => void, onEnd: (dx: number, dy: number) => void) {
+function dragBoard(
+  e: React.PointerEvent,
+  scale: number,
+  onMove: (dx: number, dy: number) => void,
+  onEnd: (dx: number, dy: number) => void,
+) {
   e.stopPropagation();
   const el = e.currentTarget as HTMLElement;
   el.setPointerCapture(e.pointerId);
@@ -190,8 +363,14 @@ function dragBoard(e: React.PointerEvent, scale: number, onMove: (dx: number, dy
 }
 
 type Box = { x: number; y: number; w: number; h: number };
-type Token = Doc<"tokens"> & { controllers: Id<"users">[]; imageUrl: string | null };
-type Selection = { kind: "token"; id: Id<"tokens"> } | { kind: "image"; id: Id<"images"> } | null;
+type Token = Doc<"tokens"> & {
+  controllers: Id<"users">[];
+  imageUrl: string | null;
+};
+type Selection =
+  | { kind: "token"; id: Id<"tokens"> }
+  | { kind: "image"; id: Id<"images"> }
+  | null;
 
 function Board({
   campaignId,
@@ -202,28 +381,63 @@ function Board({
   campaignId: Id<"campaigns">;
   campaign: Campaign;
   view: { x: number; y: number; s: number };
-  setView: React.Dispatch<React.SetStateAction<{ x: number; y: number; s: number }>>;
+  setView: React.Dispatch<
+    React.SetStateAction<{ x: number; y: number; s: number }>
+  >;
 }) {
   const tokens = useQuery(api.tokens.list, { campaignId });
   const images = useQuery(api.images.list, { campaignId });
-  const move = useMutation(api.tokens.move).withOptimisticUpdate((store, { tokenId, x, y }) => {
-    const list = store.getQuery(api.tokens.list, { campaignId });
-    if (list)
-      store.setQuery(api.tokens.list, { campaignId }, list.map((t) => (t._id === tokenId ? { ...t, x: Math.round(x), y: Math.round(y) } : t)));
-  });
-  const resize = useMutation(api.tokens.resize).withOptimisticUpdate((store, { tokenId, size }) => {
-    const list = store.getQuery(api.tokens.list, { campaignId });
-    if (list) store.setQuery(api.tokens.list, { campaignId }, list.map((t) => (t._id === tokenId ? { ...t, size } : t)));
-  });
-  const updateImage = useMutation(api.images.update).withOptimisticUpdate((store, { imageId, ...box }) => {
-    const list = store.getQuery(api.images.list, { campaignId });
-    if (list) store.setQuery(api.images.list, { campaignId }, list.map((i) => (i._id === imageId ? { ...i, ...box } : i)));
-  });
+  const move = useMutation(api.tokens.move).withOptimisticUpdate(
+    (store, { tokenId, x, y }) => {
+      const list = store.getQuery(api.tokens.list, { campaignId });
+      if (list)
+        store.setQuery(
+          api.tokens.list,
+          { campaignId },
+          list.map((t) =>
+            t._id === tokenId
+              ? { ...t, x: Math.round(x), y: Math.round(y) }
+              : t,
+          ),
+        );
+    },
+  );
+  const resize = useMutation(api.tokens.resize).withOptimisticUpdate(
+    (store, { tokenId, size }) => {
+      const list = store.getQuery(api.tokens.list, { campaignId });
+      if (list)
+        store.setQuery(
+          api.tokens.list,
+          { campaignId },
+          list.map((t) => (t._id === tokenId ? { ...t, size } : t)),
+        );
+    },
+  );
+  const updateImage = useMutation(api.images.update).withOptimisticUpdate(
+    (store, { imageId, ...box }) => {
+      const list = store.getQuery(api.images.list, { campaignId });
+      if (list)
+        store.setQuery(
+          api.images.list,
+          { campaignId },
+          list.map((i) => (i._id === imageId ? { ...i, ...box } : i)),
+        );
+    },
+  );
   const addToken = useMutation(api.tokens.add);
   const ref = useRef<HTMLDivElement>(null);
   // Live drag preview; the server only hears about the drop.
-  const [drag, setDrag] = useState<{ id: string; dx: number; dy: number; grow: number } | null>(null);
-  const [preview, setPreview] = useState<{ id: Id<"images">; box: Box; crop: Crop } | null>(null);
+  const [drag, setDrag] = useState<{
+    id: string;
+    dx: number;
+    dy: number;
+    grow: number;
+  } | null>(null);
+  const [preview, setPreview] = useState<{
+    id: Id<"images">;
+    box: Box;
+    crop: Crop;
+  } | null>(null);
   const [selected, setSelected] = useState<Selection>(null);
   const [cropping, setCropping] = useState(false);
   const { grid } = useSettings();
@@ -236,15 +450,47 @@ function Board({
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       const r = el.getBoundingClientRect();
-      setView((v) => zoomAt(v, Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top));
+      setView((v) =>
+        zoomAt(
+          v,
+          Math.exp(-e.deltaY * 0.0015),
+          e.clientX - r.left,
+          e.clientY - r.top,
+        ),
+      );
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, [setView]);
 
-  const width = campaign.gridCells * CELL;
-  // The grid grows down to cover the lowest image, so tall maps stay gridded.
-  const height = Math.max(width, ...(images ?? []).map((i) => Math.ceil((i.y + i.h) / CELL) * CELL));
+  const setBoardSize = useMutation(api.campaigns.setBoardSize);
+  // Live preview while the DM drags the board's corner.
+  const [sizing, setSizing] = useState<{ cols: number; rows: number } | null>(
+    null,
+  );
+  const size = sizing ?? boardSize(campaign, images);
+  const width = size.cols * CELL;
+  const height = size.rows * CELL;
+  const resizeBoard = (e: React.PointerEvent) => {
+    const start = boardSize(campaign, images);
+    const next = (dx: number, dy: number) => ({
+      cols: Math.min(200, Math.max(5, Math.round(start.cols + dx / CELL))),
+      rows: Math.min(200, Math.max(5, Math.round(start.rows + dy / CELL))),
+    });
+    dragBoard(
+      e,
+      view.s,
+      (dx, dy) => setSizing(next(dx, dy)),
+      (dx, dy) => {
+        const n = next(dx, dy);
+        if (n.cols !== start.cols || n.rows !== start.rows)
+          void setBoardSize({ campaignId, ...n }).finally(() =>
+            setSizing(null),
+          );
+        else setSizing(null);
+      },
+    );
+  };
 
   const panStart = (e: React.PointerEvent) => {
     if (e.button !== 0 && e.button !== 1) return;
@@ -254,7 +500,8 @@ function Board({
     const sy = e.clientY - view.y;
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
-    const onMove = (m: PointerEvent) => setView((v) => ({ ...v, x: m.clientX - sx, y: m.clientY - sy }));
+    const onMove = (m: PointerEvent) =>
+      setView((v) => ({ ...v, x: m.clientX - sx, y: m.clientY - sy }));
     const onUp = () => {
       el.removeEventListener("pointermove", onMove);
       el.removeEventListener("pointerup", onUp);
@@ -267,46 +514,86 @@ function Board({
     e.stopPropagation();
     setSelected({ kind: "token", id: t._id });
     if (!isDm && t.ownerId !== meId && !t.controllers.includes(meId)) return;
-    dragBoard(e, view.s, (dx, dy) => setDrag({ id: t._id, dx, dy, grow: 0 }), (dx, dy) => {
-      setDrag(null);
-      const x = Math.round(t.x + dx / CELL);
-      const y = Math.round(t.y + dy / CELL);
-      // One write per drop, not per mouse move: keeps the free tier's 1M calls/month far away.
-      if (x !== t.x || y !== t.y) void move({ tokenId: t._id, x, y });
-    });
+    dragBoard(
+      e,
+      view.s,
+      (dx, dy) => setDrag({ id: t._id, dx, dy, grow: 0 }),
+      (dx, dy) => {
+        setDrag(null);
+        const x = Math.round(t.x + dx / CELL);
+        const y = Math.round(t.y + dy / CELL);
+        // One write per drop, not per mouse move: keeps the free tier's 1M calls/month far away.
+        if (x !== t.x || y !== t.y) void move({ tokenId: t._id, x, y });
+      },
+    );
   };
 
   // DM only: drag the corner handle, size snaps to whole squares.
   const tokenResize = (e: React.PointerEvent, t: Token) =>
-    dragBoard(e, view.s, (dx, dy) => setDrag({ id: t._id, dx: 0, dy: 0, grow: Math.max(dx, dy) }), (dx, dy) => {
-      setDrag(null);
-      const size = Math.min(10, Math.max(1, Math.round((t.size ?? 1) + Math.max(dx, dy) / CELL)));
-      if (size !== (t.size ?? 1)) void resize({ tokenId: t._id, size });
-    });
+    dragBoard(
+      e,
+      view.s,
+      (dx, dy) => setDrag({ id: t._id, dx: 0, dy: 0, grow: Math.max(dx, dy) }),
+      (dx, dy) => {
+        setDrag(null);
+        const size = Math.min(
+          10,
+          Math.max(1, Math.round((t.size ?? 1) + Math.max(dx, dy) / CELL)),
+        );
+        if (size !== (t.size ?? 1)) void resize({ tokenId: t._id, size });
+      },
+    );
 
   type Img = Box & { _id: Id<"images">; crop?: Crop };
   // Drag a preview of the image, then write box and crop once on release.
-  const imageDrag = (e: React.PointerEvent, i: Img, next: (dx: number, dy: number) => { box: Box; crop: Crop }) => {
+  const imageDrag = (
+    e: React.PointerEvent,
+    i: Img,
+    next: (dx: number, dy: number) => { box: Box; crop: Crop },
+  ) => {
     if (e.button !== 0) return;
-    dragBoard(e, view.s, (dx, dy) => setPreview({ id: i._id, ...next(dx, dy) }), (dx, dy) => {
-      setPreview(null);
-      if (dx || dy) void updateImage({ imageId: i._id, ...next(dx, dy).box, crop: next(dx, dy).crop });
-    });
+    dragBoard(
+      e,
+      view.s,
+      (dx, dy) => setPreview({ id: i._id, ...next(dx, dy) }),
+      (dx, dy) => {
+        setPreview(null);
+        if (dx || dy)
+          void updateImage({
+            imageId: i._id,
+            ...next(dx, dy).box,
+            crop: next(dx, dy).crop,
+          });
+      },
+    );
   };
   const boxOf = (i: Img): Box => ({ x: i.x, y: i.y, w: i.w, h: i.h });
   const imageDown = (e: React.PointerEvent, i: Img) => {
     setSelected({ kind: "image", id: i._id });
-    imageDrag(e, i, (dx, dy) => ({ box: { ...boxOf(i), x: i.x + dx, y: i.y + dy }, crop: i.crop ?? FULL }));
+    imageDrag(e, i, (dx, dy) => ({
+      box: { ...boxOf(i), x: i.x + dx, y: i.y + dy },
+      crop: i.crop ?? FULL,
+    }));
   };
   // Corner handle keeps the picture's shape.
   const imageResize = (e: React.PointerEvent, i: Img) =>
     imageDrag(e, i, (dx) => {
       const w = Math.max(16, i.w + dx);
-      return { box: { ...boxOf(i), w, h: (w * i.h) / i.w }, crop: i.crop ?? FULL };
+      return {
+        box: { ...boxOf(i), w, h: (w * i.h) / i.w },
+        crop: i.crop ?? FULL,
+      };
     });
   // Edge handles trim the picture without stretching it.
   const imageCrop = (e: React.PointerEvent, i: Img, edge: Edge) =>
-    imageDrag(e, i, (dx, dy) => cropEdge(boxOf(i), i.crop ?? FULL, edge, edge === "left" || edge === "right" ? dx : dy));
+    imageDrag(e, i, (dx, dy) =>
+      cropEdge(
+        boxOf(i),
+        i.crop ?? FULL,
+        edge,
+        edge === "left" || edge === "right" ? dx : dy,
+      ),
+    );
 
   // A locked image passes drags through to panning; a quick second press selects it.
   // (Not onDoubleClick: the pan's pointer capture sends the click to the board instead.)
@@ -322,7 +609,9 @@ function Board({
 
   // Characters dragged in from the sidebar become tokens where they're dropped.
   const onDrop = (e: React.DragEvent) => {
-    const characterId = e.dataTransfer.getData(CHARACTER_DRAG) as Id<"characters">;
+    const characterId = e.dataTransfer.getData(
+      CHARACTER_DRAG,
+    ) as Id<"characters">;
     if (!characterId) return;
     e.preventDefault();
     const r = ref.current!.getBoundingClientRect();
@@ -331,21 +620,43 @@ function Board({
     void addToken({ campaignId, name: "", characterId, x, y });
   };
 
-  const handle = "absolute -right-2 -bottom-2 size-4 cursor-nwse-resize rounded-[4px] border-2 border-deep bg-accent";
+  const handle =
+    "absolute -right-2 -bottom-2 size-4 cursor-nwse-resize rounded-[4px] border-2 border-deep bg-accent";
 
   return (
     <div
       ref={ref}
       className="absolute inset-0 cursor-grab touch-none overflow-hidden bg-page active:cursor-grabbing"
       onPointerDown={panStart}
-      onDragOver={(e) => e.dataTransfer.types.includes(CHARACTER_DRAG) && e.preventDefault()}
+      onDragOver={(e) =>
+        e.dataTransfer.types.includes(CHARACTER_DRAG) && e.preventDefault()
+      }
       onDrop={onDrop}
     >
       <div
         className="absolute top-0 left-0 origin-top-left"
-        style={{ width, height, transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})` }}
+        style={{
+          width,
+          height,
+          transform: `translate(${view.x}px, ${view.y}px) scale(${view.s})`,
+        }}
       >
         <div className="absolute inset-0 bg-card" />
+        {isDm && (
+          <div
+            className="absolute z-30 flex -translate-x-1/2 -translate-y-1/2 cursor-nwse-resize items-center gap-2"
+            style={{ left: width, top: height, scale: 1 / view.s }}
+            onPointerDown={resizeBoard}
+            title="Drag to resize the play area"
+          >
+            <span className="size-4 rounded-[4px] border-2 border-deep bg-accent" />
+            {sizing && (
+              <span className="rounded-[6px] bg-deep/90 px-2 py-0.5 text-[12px] whitespace-nowrap text-fg tabular-nums">
+                {sizing.cols} × {sizing.rows}
+              </span>
+            )}
+          </div>
+        )}
         {images?.map((i) => {
           const live = preview?.id === i._id ? preview : null;
           const b = live?.box ?? i;
@@ -356,7 +667,13 @@ function Board({
           return (
             <div
               key={i._id}
-              onPointerDown={editable ? (e) => imageDown(e, i) : isDm ? (e) => lockedDown(e, i._id) : undefined}
+              onPointerDown={
+                editable
+                  ? (e) => imageDown(e, i)
+                  : isDm
+                    ? (e) => lockedDown(e, i._id)
+                    : undefined
+              }
               className={`absolute ${editable ? "cursor-move" : isDm ? "" : "pointer-events-none"} ${isSel ? "outline-2 outline-accent" : ""}`}
               style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
             >
@@ -367,14 +684,25 @@ function Board({
                     alt=""
                     draggable={false}
                     className="absolute max-w-none select-none"
-                    style={{ width: b.w / c.w, height: b.h / c.h, left: (-c.x * b.w) / c.w, top: (-c.y * b.h) / c.h }}
+                    style={{
+                      width: b.w / c.w,
+                      height: b.h / c.h,
+                      left: (-c.x * b.w) / c.w,
+                      top: (-c.y * b.h) / c.h,
+                    }}
                   />
                 )}
               </div>
               {isSel && editable && !cropping && (
-                <div className={handle} style={{ scale: 1 / view.s }} onPointerDown={(e) => imageResize(e, i)} />
+                <div
+                  className={handle}
+                  style={{ scale: 1 / view.s }}
+                  onPointerDown={(e) => imageResize(e, i)}
+                />
               )}
-              {isSel && editable && cropping &&
+              {isSel &&
+                editable &&
+                cropping &&
                 (["left", "right", "top", "bottom"] as const).map((edge) => (
                   <div
                     key={edge}
@@ -396,7 +724,8 @@ function Board({
         />
         {tokens?.map((t) => {
           const d = drag?.id === t._id ? drag : null;
-          const mine = isDm || t.ownerId === meId || t.controllers.includes(meId);
+          const mine =
+            isDm || t.ownerId === meId || t.controllers.includes(meId);
           const isSel = selected?.kind === "token" && selected.id === t._id;
           const px = Math.max(CELL, (t.size ?? 1) * CELL + (d?.grow ?? 0));
           return (
@@ -408,7 +737,9 @@ function Board({
                 width: px,
                 height: px,
                 transform: `translate(${t.x * CELL + (d?.dx ?? 0)}px, ${t.y * CELL + (d?.dy ?? 0)}px)`,
-                transition: d ? "none" : "transform 200ms var(--ease-out), width 200ms var(--ease-out), height 200ms var(--ease-out)",
+                transition: d
+                  ? "none"
+                  : "transform 200ms var(--ease-out), width 200ms var(--ease-out), height 200ms var(--ease-out)",
                 opacity: t.hidden ? 0.5 : 1,
               }}
             >
@@ -417,7 +748,12 @@ function Board({
                 style={{ borderColor: t.color, fontSize: px * 0.3 }}
               >
                 {t.imageUrl ? (
-                  <img src={t.imageUrl} alt="" draggable={false} className="size-full rounded-full object-cover select-none" />
+                  <img
+                    src={t.imageUrl}
+                    alt=""
+                    draggable={false}
+                    className="size-full rounded-full object-cover select-none"
+                  />
                 ) : (
                   initials(t.name)
                 )}
@@ -428,13 +764,24 @@ function Board({
                 {t.name}
                 {t.hidden && <span className="text-fg3"> · hidden</span>}
               </span>
-              {isDm && isSel && <div className={handle} style={{ scale: 1 / view.s }} onPointerDown={(e) => tokenResize(e, t)} />}
+              {isDm && isSel && (
+                <div
+                  className={handle}
+                  style={{ scale: 1 / view.s }}
+                  onPointerDown={(e) => tokenResize(e, t)}
+                />
+              )}
             </div>
           );
         })}
       </div>
       {selected?.kind === "token" && tokens && (
-        <TokenActions token={tokens.find((t) => t._id === selected.id)} isDm={isDm} meId={meId} onDone={() => setSelected(null)} />
+        <TokenActions
+          token={tokens.find((t) => t._id === selected.id)}
+          isDm={isDm}
+          meId={meId}
+          onDone={() => setSelected(null)}
+        />
       )}
       {selected?.kind === "image" && isDm && images && (
         <ImageActions
@@ -468,7 +815,11 @@ function ImageActions({
       onPointerDown={(e) => e.stopPropagation()}
     >
       <span className="px-3 text-[13px] text-fg2">
-        {image.locked ? "Locked. Double-click it to select again" : cropping ? "Drag the edges to crop" : "Drag to move, corner to resize"}
+        {image.locked
+          ? "Locked. Double-click it to select again"
+          : cropping
+            ? "Drag the edges to crop"
+            : "Drag to move, corner to resize"}
       </span>
       <Button
         variant="ghost"
@@ -478,11 +829,20 @@ function ImageActions({
           void setLocked({ imageId: image._id, locked: !image.locked });
         }}
       >
-        {image.locked ? <LockOpen size={16} strokeWidth={1.5} /> : <Lock size={16} strokeWidth={1.5} />}
+        {image.locked ? (
+          <LockOpen size={16} strokeWidth={1.5} />
+        ) : (
+          <Lock size={16} strokeWidth={1.5} />
+        )}
         {image.locked ? "Unlock" : "Lock"}
       </Button>
       {!image.locked && (
-        <Button variant="ghost" size="sm" aria-pressed={cropping} onClick={() => setCropping(!cropping)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          aria-pressed={cropping}
+          onClick={() => setCropping(!cropping)}
+        >
           <CropIcon size={16} strokeWidth={1.5} />
           {cropping ? "Done cropping" : "Crop"}
         </Button>
@@ -503,7 +863,12 @@ function ImageActions({
 }
 
 function initials(name: string) {
-  return name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  return name
+    .split(/\s+/)
+    .map((w) => w[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
 }
 
 function TokenActions({
@@ -529,19 +894,48 @@ function TokenActions({
     >
       <span className="px-3 text-[13px] font-medium">{token.name}</span>
       {isDm && (
-        <div className="flex items-center rounded-[8px] border border-line" role="group" aria-label="Token size">
-          <button aria-label="Smaller" disabled={size <= 1} onClick={() => void resize({ tokenId: token._id, size: size - 1 })} className="grid size-8 place-items-center text-fg2 transition-colors hover:text-fg disabled:opacity-40">
+        <div
+          className="flex items-center rounded-[8px] border border-line"
+          role="group"
+          aria-label="Token size"
+        >
+          <button
+            aria-label="Smaller"
+            disabled={size <= 1}
+            onClick={() => void resize({ tokenId: token._id, size: size - 1 })}
+            className="grid size-8 place-items-center text-fg2 transition-colors hover:text-fg disabled:opacity-40"
+          >
             <Minus size={14} strokeWidth={1.5} />
           </button>
-          <span className="w-10 text-center text-[13px] tabular-nums" aria-live="polite">{size}×{size}</span>
-          <button aria-label="Bigger" disabled={size >= 10} onClick={() => void resize({ tokenId: token._id, size: size + 1 })} className="grid size-8 place-items-center text-fg2 transition-colors hover:text-fg disabled:opacity-40">
+          <span
+            className="w-10 text-center text-[13px] tabular-nums"
+            aria-live="polite"
+          >
+            {size}×{size}
+          </span>
+          <button
+            aria-label="Bigger"
+            disabled={size >= 10}
+            onClick={() => void resize({ tokenId: token._id, size: size + 1 })}
+            className="grid size-8 place-items-center text-fg2 transition-colors hover:text-fg disabled:opacity-40"
+          >
             <Plus size={14} strokeWidth={1.5} />
           </button>
         </div>
       )}
       {isDm && (
-        <Button variant="ghost" size="sm" onClick={() => void setHidden({ tokenId: token._id, hidden: !token.hidden })}>
-          {token.hidden ? <Eye size={16} strokeWidth={1.5} /> : <EyeOff size={16} strokeWidth={1.5} />}
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() =>
+            void setHidden({ tokenId: token._id, hidden: !token.hidden })
+          }
+        >
+          {token.hidden ? (
+            <Eye size={16} strokeWidth={1.5} />
+          ) : (
+            <EyeOff size={16} strokeWidth={1.5} />
+          )}
           {token.hidden ? "Show to players" : "Hide from players"}
         </Button>
       )}
@@ -582,12 +976,19 @@ function AddToken({
       onSubmit={(e: FormEvent) => {
         e.preventDefault();
         const ownerId = (owner || undefined) as Id<"users"> | undefined;
-        add({ campaignId, name, ownerId, ...at() }).then(onDone, (err) => setError(errorText(err)));
+        add({ campaignId, name, ownerId, ...at() }).then(onDone, (err) =>
+          setError(errorText(err)),
+        );
       }}
     >
       <h2 className="font-medium">Add a token</h2>
       <Field label="Name">
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Goblin archer" autoFocus />
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Goblin archer"
+          autoFocus
+        />
       </Field>
       {isDm && (
         <Field label="Controlled by">
@@ -604,26 +1005,29 @@ function AddToken({
         </Field>
       )}
       {error && <p className="text-[13px] text-neg">{error}</p>}
-      <Button type="submit" variant="primary">Place in view</Button>
+      <Button type="submit" variant="primary">
+        Place in view
+      </Button>
     </form>
   );
 }
 
 function MapImages({
   campaignId,
-  gridCells,
+  size,
   view,
   onDone,
 }: {
   campaignId: Id<"campaigns">;
-  gridCells: number;
+  size: { cols: number; rows: number };
   view: { x: number; y: number; s: number };
   onDone: () => void;
 }) {
   const getUrl = useMutation(api.images.generateUploadUrl);
   const add = useMutation(api.images.add);
-  const setGridCells = useMutation(api.campaigns.setGridCells);
-  const [cells, setCells] = useState(gridCells);
+  const setBoardSize = useMutation(api.campaigns.setBoardSize);
+  const [cols, setCols] = useState(size.cols);
+  const [rows, setRows] = useState(size.rows);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -644,9 +1048,16 @@ function MapImages({
       if (!res.ok) throw new Error("Upload failed");
       const { storageId } = await res.json();
       // Big maps start as wide as the board; small props keep their own size.
-      const w = Math.min(width, gridCells * CELL);
+      const w = Math.min(width, size.cols * CELL);
       const h = (w * height) / width;
-      await add({ campaignId, storageId, x: cx - w / 2 + n * 24, y: cy - h / 2 + n * 24, w, h });
+      await add({
+        campaignId,
+        storageId,
+        x: cx - w / 2 + n * 24,
+        y: cy - h / 2 + n * 24,
+        w,
+        h,
+      });
     }
   };
 
@@ -654,9 +1065,12 @@ function MapImages({
     <div className="flex flex-col gap-3">
       <h2 className="font-medium">Map images</h2>
       <p className="text-[13px] text-fg2">
-        Add maps or scenery, then drag them into place. Select one to resize it from the corner.
+        Add maps or scenery, then drag them into place. Select one to resize it
+        from the corner.
       </p>
-      <label className={`flex h-10 cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-fg font-medium text-deep transition-colors hover:bg-white ${status ? "pointer-events-none opacity-60" : ""}`}>
+      <label
+        className={`flex h-10 cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-fg font-medium text-deep transition-colors hover:bg-white ${status ? "pointer-events-none opacity-60" : ""}`}
+      >
         <ImageUp size={16} strokeWidth={1.5} />
         {status ?? "Choose images"}
         <input
@@ -676,25 +1090,58 @@ function MapImages({
           }}
         />
       </label>
-      <p className="text-[12px] text-fg3">Shrunk to 4096 px and WebP before upload, so maps stay sharp and light</p>
+      <p className="text-[12px] text-fg3">
+        Shrunk to 4096 px and WebP before upload, so maps stay sharp and light
+      </p>
       <form
         className="flex items-end gap-2 border-t border-line pt-3"
         onSubmit={(e) => {
           e.preventDefault();
-          setGridCells({ campaignId, gridCells: cells }).catch((err) => setError(errorText(err)));
+          setBoardSize({ campaignId, cols, rows }).catch((err) =>
+            setError(errorText(err)),
+          );
         }}
       >
-        <Field label="Board width in squares">
-          <input type="number" min={5} max={200} value={cells} onChange={(e) => setCells(Number(e.target.value))} />
+        <Field label="Width">
+          <input
+            type="number"
+            min={5}
+            max={200}
+            value={cols}
+            onChange={(e) => setCols(Number(e.target.value))}
+            className="w-20"
+          />
         </Field>
-        <Button type="submit" className="h-10">Save</Button>
+        <Field label="Height">
+          <input
+            type="number"
+            min={5}
+            max={200}
+            value={rows}
+            onChange={(e) => setRows(Number(e.target.value))}
+            className="w-20"
+          />
+        </Field>
+        <Button type="submit" className="h-10">
+          Save
+        </Button>
       </form>
+      <p className="-mt-1 text-[12px] text-fg3">
+        Play area in squares. You can also drag its bottom-right corner on the
+        map
+      </p>
       {error && <p className="text-[13px] text-neg">{error}</p>}
     </div>
   );
 }
 
-function Popover({ children, onClose }: { children: React.ReactNode; onClose: () => void }) {
+function Popover({
+  children,
+  onClose,
+}: {
+  children: React.ReactNode;
+  onClose: () => void;
+}) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     addEventListener("keydown", onKey);
@@ -730,7 +1177,15 @@ function RailButton({
   );
 }
 
-function ZoomButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
+function ZoomButton({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
   return (
     <button
       aria-label={label}

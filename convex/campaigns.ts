@@ -93,6 +93,7 @@ export const get = query({
     return {
       name: campaign.name,
       gridCells: campaign.gridCells,
+      gridRows: campaign.gridRows ?? null,
       joinCode: me.role === "dm" ? campaign.joinCode : null,
       me: { userId: me.userId, role: me.role, name: me.name },
       members: members.map((m) => ({ userId: m.userId, name: m.name, role: m.role, color: m.color })),
@@ -100,10 +101,11 @@ export const get = query({
   },
 });
 
-export const setGridCells = mutation({
-  args: { campaignId: v.id("campaigns"), gridCells: v.number() },
-  handler: async (ctx, { campaignId, gridCells }) => {
+export const setBoardSize = mutation({
+  args: { campaignId: v.id("campaigns"), cols: v.number(), rows: v.number() },
+  handler: async (ctx, { campaignId, cols, rows }) => {
     await requireMember(ctx, campaignId, "dm");
-    await ctx.db.patch("campaigns", campaignId, { gridCells: Math.min(200, Math.max(5, Math.round(gridCells))) });
+    const c = (n: number) => Math.min(200, Math.max(5, Math.round(n)));
+    await ctx.db.patch("campaigns", campaignId, { gridCells: c(cols), gridRows: c(rows) });
   },
 });
