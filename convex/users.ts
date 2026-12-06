@@ -48,3 +48,30 @@ export const setName = mutation({
     for (const m of memberships) await ctx.db.patch("members", m._id, { name });
   },
 });
+
+// Admin only (internal, run with `npx convex run --prod users:deleteAccount '{"email":"..."}'`).
+// Deleting rows in the dashboard leaves the login behind, so its email stays "taken".
+export const deleteAccount = internalMutation({
+  args: { email: v.string() },
+  handler: async (ctx, { email }) => {
+    const login = email.trim().toLowerCase();
+    const userId = await ctx.runQuery(components.authUsername.public.getUserIdByUsername, {
+      username: login,
+    });
+    if (!userId) throw new ConvexError(`No login for ${login}`);
+    const sessions = await ctx.runQuery(components.auth.public.listSessions, { userId });
+    await ctx.runMutation(components.auth.public.revokeSessions, {
+      sessionIds: sessions.map((s) => s.sessionId),
+    });
+    await ctx.runMutation(components.authUsername.public.deleteUsername, { userId });
+    const id = userId as Id<"users">;
+    // shortcut: campaigns they DM keep running without a DM; fine while there are few users
+    const memberships = await ctx.db
+      .query("members")
+      .withIndex("by_userId", (q) => q.eq("userId", id))
+      .take(100);
+    for (const m of memberships) await ctx.db.delete("members", m._id);
+    if (await ctx.db.get("users", id)) await ctx.db.delete("users", id);
+    return { removed: login, campaignsLeft: memberships.length };
+  },
+});
