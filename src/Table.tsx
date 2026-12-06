@@ -674,6 +674,41 @@ function Board({
   };
 
   // DM only: drag the corner handle, size snaps to whole squares.
+  const rotateToken = useMutation(api.tokens.rotate).withOptimisticUpdate((store, { tokenId, rotation }) => {
+    const list = store.getQuery(api.tokens.list, { campaignId });
+    if (list) store.setQuery(api.tokens.list, { campaignId }, list.map((t) => (t._id === tokenId ? { ...t, rotation } : t)));
+  });
+  const [turn, setTurn] = useState<{ id: Id<"tokens">; deg: number } | null>(null);
+  // Rotate handle: the angle follows the pointer around the token's centre; Shift snaps to 15°.
+  const tokenRotate = (e: React.PointerEvent, t: Token) => {
+    const r = (e.currentTarget.parentElement as HTMLElement).getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const a0 = Math.atan2(e.clientY - cy, e.clientX - cx);
+    const start = t.rotation ?? 0;
+    const deg = (dx: number, dy: number, snap: boolean) => {
+      const a = Math.atan2(e.clientY + dy * view.s - cy, e.clientX + dx * view.s - cx);
+      const d = start + ((a - a0) * 180) / Math.PI;
+      return (((snap ? Math.round(d / 15) * 15 : Math.round(d)) % 360) + 360) % 360;
+    };
+    let shift = e.shiftKey;
+    const onKey = (k: KeyboardEvent) => (shift = k.shiftKey);
+    addEventListener("keydown", onKey);
+    addEventListener("keyup", onKey);
+    dragBoard(
+      e,
+      view.s,
+      (dx, dy) => setTurn({ id: t._id, deg: deg(dx, dy, shift) }),
+      (dx, dy) => {
+        removeEventListener("keydown", onKey);
+        removeEventListener("keyup", onKey);
+        setTurn(null);
+        const rotation = deg(dx, dy, shift);
+        if (rotation !== (t.rotation ?? 0)) void rotateToken({ tokenId: t._id, rotation });
+      },
+    );
+  };
+
   const tokenResize = (e: React.PointerEvent, t: Token) =>
     dragBoard(
       e,
@@ -893,7 +928,11 @@ function Board({
             >
               <div
                 className={`grid size-full place-items-center overflow-hidden rounded-full border-[3px] bg-card font-semibold shadow-[0_2px_8px_rgba(0,0,0,0.5)] ${isSel ? "outline-[3px] outline-offset-2 outline-[#3b82f6]" : ""}`}
-                style={{ borderColor: t.color, fontSize: px * 0.3 }}
+                style={{
+                  borderColor: t.color,
+                  fontSize: px * 0.3,
+                  rotate: `${turn?.id === t._id ? turn.deg : (t.rotation ?? 0)}deg`,
+                }}
               >
                 {t.imageUrl ? (
                   <img
@@ -912,6 +951,14 @@ function Board({
                 {t.name}
                 {t.hidden && <span className="text-fg3"> · hidden</span>}
               </span>
+              {mine && isSel && selectedIds.length === 1 && (
+                <div
+                  title="Drag to rotate (Shift snaps to 15°)"
+                  className="absolute -top-1 -right-1 size-3.5 cursor-grab rounded-full border-2 border-deep bg-[#3b82f6] active:cursor-grabbing"
+                  style={{ scale: 1 / view.s }}
+                  onPointerDown={(e) => tokenRotate(e, t)}
+                />
+              )}
               {isDm && isSel && selectedIds.length === 1 && (
                 <div
                   className={handle}

@@ -159,3 +159,12 @@ export const moveMany = mutation({
     }
   },
 });
+
+export const rotate = mutation({
+  args: { tokenId: v.id("tokens"), rotation: v.number() },
+  handler: async (ctx, { tokenId, rotation }) => {
+    await loadOwned(ctx, tokenId);
+    if (!Number.isFinite(rotation)) throw new ConvexError("Bad angle");
+    await ctx.db.patch("tokens", tokenId, { rotation: ((Math.round(rotation) % 360) + 360) % 360 });
+  },
+});

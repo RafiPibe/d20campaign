@@ -41,6 +41,7 @@ export default defineSchema({
     ownerId: v.optional(v.id("users")),
     hidden: v.boolean(),
     size: v.optional(v.number()), // width/height in grid squares, default 1; only the DM changes it
+    rotation: v.optional(v.number()), // degrees, 0..359; whoever controls the token can turn it
     characterId: v.optional(v.id("characters")), // dropped from the character list: picture, name, controllers come from it
   }).index("by_campaignId", ["campaignId"]),
   // The DM's character list. Controllers are the players allowed to move its tokens.
