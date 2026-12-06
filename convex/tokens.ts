@@ -147,3 +147,15 @@ export const resize = mutation({
     await ctx.db.patch("tokens", tokenId, { size: Math.min(10, Math.max(1, Math.round(size))) });
   },
 });
+
+// Group drag: one write for every selected token, each checked like a single move.
+export const moveMany = mutation({
+  args: { moves: v.array(v.object({ tokenId: v.id("tokens"), x: v.number(), y: v.number() })) },
+  handler: async (ctx, { moves }) => {
+    if (moves.length > 100) throw new ConvexError("Move at most 100 tokens at once");
+    for (const { tokenId, x, y } of moves) {
+      await loadOwned(ctx, tokenId);
+      await ctx.db.patch("tokens", tokenId, { x: Math.round(x), y: Math.round(y) });
+    }
+  },
+});

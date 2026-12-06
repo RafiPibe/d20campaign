@@ -21,6 +21,8 @@ import {
   PanelRightClose,
   PanelRightOpen,
   UserX,
+  MousePointer2,
+  Hand,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
@@ -55,6 +57,7 @@ export function Table({
   const [panel, setPanel] = useState<"dice" | "token" | "map" | null>(null);
   const [view, setView] = useState({ x: 48, y: 48, s: 0.8 });
   const [side, setSide] = useState<"chat" | "characters" | "settings">("chat");
+  const [tool, setTool] = useState<"select" | "pan">("select");
   const mapArea = useRef<HTMLDivElement>(null);
   const { sideWidth, sideCollapsed } = useSettings();
   const [dragWidth, setDragWidth] = useState<number | null>(null);
@@ -128,6 +131,13 @@ export function Table({
           <ArrowLeft size={18} strokeWidth={1.5} />
         </RailButton>
         <div className="my-2 h-px w-6 bg-line" />
+        <RailButton label="Select (drag a box to pick several tokens)" active={tool === "select"} onClick={() => setTool("select")}>
+          <MousePointer2 size={18} strokeWidth={1.5} />
+        </RailButton>
+        <RailButton label="Pan the map (or hold Space, or drag with the right mouse button)" active={tool === "pan"} onClick={() => setTool("pan")}>
+          <Hand size={18} strokeWidth={1.5} />
+        </RailButton>
+        <div className="my-2 h-px w-6 bg-line" />
         <RailButton
           label="Dice roller"
           active={panel === "dice"}
@@ -161,6 +171,7 @@ export function Table({
           campaign={campaign}
           view={view}
           setView={setView}
+          tool={tool}
         />
         <DiceTray message={rolls.current} onDone={rolls.done} />
         {isDm && images?.length === 0 && panel === null && (
@@ -355,7 +366,7 @@ type Token = Doc<"tokens"> & {
   imageUrl: string | null;
 };
 type Selection =
-  | { kind: "token"; id: Id<"tokens"> }
+  | { kind: "tokens"; ids: Id<"tokens">[] }
   | { kind: "image"; id: Id<"images"> }
   | null;
 
@@ -364,6 +375,7 @@ function Board({
   campaign,
   view,
   setView,
+  tool,
 }: {
   campaignId: Id<"campaigns">;
   campaign: Campaign;
@@ -371,6 +383,7 @@ function Board({
   setView: React.Dispatch<
     React.SetStateAction<{ x: number; y: number; s: number }>
   >;
+  tool: "select" | "pan";
 }) {
   const tokens = useQuery(api.tokens.list, { campaignId });
   const images = useQuery(api.images.list, { campaignId });
@@ -411,15 +424,33 @@ function Board({
         );
     },
   );
+  const moveMany = useMutation(api.tokens.moveMany).withOptimisticUpdate(
+    (store, { moves }) => {
+      const list = store.getQuery(api.tokens.list, { campaignId });
+      if (!list) return;
+      const to = new Map(moves.map((m) => [m.tokenId, m]));
+      store.setQuery(
+        api.tokens.list,
+        { campaignId },
+        list.map((t) => {
+          const m = to.get(t._id);
+          return m ? { ...t, x: Math.round(m.x), y: Math.round(m.y) } : t;
+        }),
+      );
+    },
+  );
   const addToken = useMutation(api.tokens.add);
   const ref = useRef<HTMLDivElement>(null);
   // Live drag preview; the server only hears about the drop.
   const [drag, setDrag] = useState<{
-    id: string;
+    ids: string[];
     dx: number;
     dy: number;
     grow: number;
   } | null>(null);
+  // Selection box while dragging on empty map, in board pixels.
+  const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const space = useRef(false);
   const [preview, setPreview] = useState<{
     id: Id<"images">;
     box: Box;
@@ -431,22 +462,41 @@ function Board({
   const isDm = campaign.me.role === "dm";
   const meId = campaign.me.userId;
   const removeToken = useMutation(api.tokens.remove);
-  // Backspace/Delete removes the selected token, unless the person is typing somewhere.
+  const canControl = (t: Token) => isDm || t.ownerId === meId || t.controllers.includes(meId);
+  const selectedIds = selected?.kind === "tokens" ? selected.ids : [];
+
+  // Keys: Backspace/Delete removes the selected tokens, Escape clears the selection,
+  // holding Space turns a drag into panning. Ignored while typing.
   useEffect(() => {
-    if (selected?.kind !== "token") return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Delete" && e.key !== "Backspace") return;
+    const typing = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement;
-      if (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)) return;
-      const t = tokens?.find((x) => x._id === selected.id);
-      if (!t || !(isDm || t.ownerId === meId || t.controllers.includes(meId))) return;
-      e.preventDefault();
-      void removeToken({ tokenId: t._id });
-      setSelected(null);
+      return el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
     };
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, [selected, tokens, isDm, meId, removeToken]);
+    const down = (e: KeyboardEvent) => {
+      if (typing(e)) return;
+      if (e.key === " ") {
+        space.current = true;
+        e.preventDefault();
+      } else if (e.key === "Escape") {
+        setSelected(null);
+      } else if ((e.key === "Delete" || e.key === "Backspace") && selected?.kind === "tokens") {
+        const doomed = (tokens ?? []).filter((t) => selected.ids.includes(t._id) && canControl(t));
+        if (!doomed.length) return;
+        e.preventDefault();
+        for (const t of doomed) void removeToken({ tokenId: t._id });
+        setSelected(null);
+      }
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.key === " ") space.current = false;
+    };
+    addEventListener("keydown", down);
+    addEventListener("keyup", up);
+    return () => {
+      removeEventListener("keydown", down);
+      removeEventListener("keyup", up);
+    };
+  });
 
   // Native listener: React's onWheel is passive and can't stop page zoom.
   useEffect(() => {
@@ -496,10 +546,48 @@ function Board({
     );
   };
 
-  const panStart = (e: React.PointerEvent) => {
-    if (e.button !== 0 && e.button !== 1) return;
-    setSelected(null);
+  const toBoard = (clientX: number, clientY: number) => {
+    const r = ref.current!.getBoundingClientRect();
+    return { x: (clientX - r.left - view.x) / view.s, y: (clientY - r.top - view.y) / view.s };
+  };
+
+  const boardDown = (e: React.PointerEvent) => {
     setCropping(false);
+    const pan = e.button === 1 || e.button === 2 || space.current || tool === "pan";
+    if (pan) return panStart(e);
+    if (e.button !== 0) return;
+    // Windows-style selection box: tokens it touches get selected; Shift adds to the selection.
+    const keep = e.shiftKey || e.ctrlKey || e.metaKey ? selectedIds : [];
+    if (!keep.length) setSelected(null);
+    const a = toBoard(e.clientX, e.clientY);
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    let box = { x0: a.x, y0: a.y, x1: a.x, y1: a.y };
+    const move = (m: PointerEvent) => {
+      const b = toBoard(m.clientX, m.clientY);
+      setMarquee((box = { ...box, x1: b.x, y1: b.y }));
+    };
+    const end = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", end);
+      setMarquee(null);
+      const [l, r] = [Math.min(box.x0, box.x1), Math.max(box.x0, box.x1)];
+      const [t, b] = [Math.min(box.y0, box.y1), Math.max(box.y0, box.y1)];
+      if (r - l < 4 && b - t < 4) return; // a plain click just clears the selection
+      const hit = (tokens ?? [])
+        .filter((tk) => {
+          const sz = (tk.size ?? 1) * CELL;
+          return canControl(tk) && tk.x * CELL < r && tk.x * CELL + sz > l && tk.y * CELL < b && tk.y * CELL + sz > t;
+        })
+        .map((tk) => tk._id);
+      const ids = [...new Set([...keep, ...hit])];
+      setSelected(ids.length ? { kind: "tokens", ids } : null);
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", end);
+  };
+
+  const panStart = (e: React.PointerEvent) => {
     const sx = e.clientX - view.x;
     const sy = e.clientY - view.y;
     const el = e.currentTarget as HTMLElement;
@@ -515,19 +603,32 @@ function Board({
   };
 
   const tokenDown = (e: React.PointerEvent, t: Token) => {
+    if (e.button !== 0 || space.current || tool === "pan") return; // let the board pan
     e.stopPropagation();
-    setSelected({ kind: "token", id: t._id });
-    if (!isDm && t.ownerId !== meId && !t.controllers.includes(meId)) return;
+    // Shift/Ctrl/Cmd-click adds or removes one token, like a file manager.
+    if (e.shiftKey || e.ctrlKey || e.metaKey) {
+      if (!canControl(t)) return;
+      const ids = selectedIds.includes(t._id) ? selectedIds.filter((id) => id !== t._id) : [...selectedIds, t._id];
+      setSelected(ids.length ? { kind: "tokens", ids } : null);
+      return;
+    }
+    // Dragging a token that's part of a selection moves the whole group.
+    const groupIds = selectedIds.includes(t._id) ? selectedIds : [t._id];
+    if (!selectedIds.includes(t._id)) setSelected({ kind: "tokens", ids: [t._id] });
+    const group = (tokens ?? []).filter((x) => groupIds.includes(x._id) && canControl(x));
+    if (!group.length) return;
     dragBoard(
       e,
       view.s,
-      (dx, dy) => setDrag({ id: t._id, dx, dy, grow: 0 }),
+      (dx, dy) => setDrag({ ids: group.map((g) => g._id), dx, dy, grow: 0 }),
       (dx, dy) => {
         setDrag(null);
-        const x = Math.round(t.x + dx / CELL);
-        const y = Math.round(t.y + dy / CELL);
+        const sx = Math.round(dx / CELL);
+        const sy = Math.round(dy / CELL);
+        if (!sx && !sy) return;
         // One write per drop, not per mouse move: keeps the free tier's 1M calls/month far away.
-        if (x !== t.x || y !== t.y) void move({ tokenId: t._id, x, y });
+        if (group.length === 1) void move({ tokenId: t._id, x: t.x + sx, y: t.y + sy });
+        else void moveMany({ moves: group.map((g) => ({ tokenId: g._id, x: g.x + sx, y: g.y + sy })) });
       },
     );
   };
@@ -537,7 +638,7 @@ function Board({
     dragBoard(
       e,
       view.s,
-      (dx, dy) => setDrag({ id: t._id, dx: 0, dy: 0, grow: Math.max(dx, dy) }),
+      (dx, dy) => setDrag({ ids: [t._id], dx: 0, dy: 0, grow: Math.max(dx, dy) }),
       (dx, dy) => {
         setDrag(null);
         const size = Math.min(
@@ -573,6 +674,7 @@ function Board({
   };
   const boxOf = (i: Img): Box => ({ x: i.x, y: i.y, w: i.w, h: i.h });
   const imageDown = (e: React.PointerEvent, i: Img) => {
+    if (e.button !== 0 || space.current || tool === "pan") return; // let the board pan
     setSelected({ kind: "image", id: i._id });
     imageDrag(e, i, (dx, dy) => ({
       box: { ...boxOf(i), x: i.x + dx, y: i.y + dy },
@@ -631,7 +733,10 @@ function Board({
     <div
       ref={ref}
       className="absolute inset-0 cursor-grab touch-none overflow-hidden bg-page active:cursor-grabbing"
-      onPointerDown={panStart}
+      onPointerDown={boardDown}
+      onContextMenu={(e) => e.preventDefault()}
+      // Middle-click would start the browser's auto-scroll instead of panning.
+      onMouseDown={(e) => e.button === 1 && e.preventDefault()}
       onDragOver={(e) =>
         e.dataTransfer.types.includes(CHARACTER_DRAG) && e.preventDefault()
       }
@@ -727,10 +832,9 @@ function Board({
           }}
         />
         {tokens?.map((t) => {
-          const d = drag?.id === t._id ? drag : null;
-          const mine =
-            isDm || t.ownerId === meId || t.controllers.includes(meId);
-          const isSel = selected?.kind === "token" && selected.id === t._id;
+          const d = drag?.ids.includes(t._id) ? drag : null;
+          const mine = canControl(t);
+          const isSel = selectedIds.includes(t._id);
           const px = Math.max(CELL, (t.size ?? 1) * CELL + (d?.grow ?? 0));
           return (
             <div
@@ -748,7 +852,7 @@ function Board({
               }}
             >
               <div
-                className="grid size-full place-items-center overflow-hidden rounded-full border-[3px] bg-card font-semibold shadow-[0_2px_8px_rgba(0,0,0,0.5)]"
+                className={`grid size-full place-items-center overflow-hidden rounded-full border-[3px] bg-card font-semibold shadow-[0_2px_8px_rgba(0,0,0,0.5)] ${isSel ? "outline-[3px] outline-offset-2 outline-[#3b82f6]" : ""}`}
                 style={{ borderColor: t.color, fontSize: px * 0.3 }}
               >
                 {t.imageUrl ? (
@@ -768,7 +872,7 @@ function Board({
                 {t.name}
                 {t.hidden && <span className="text-fg3"> · hidden</span>}
               </span>
-              {isDm && isSel && (
+              {isDm && isSel && selectedIds.length === 1 && (
                 <div
                   className={handle}
                   style={{ scale: 1 / view.s }}
@@ -778,12 +882,32 @@ function Board({
             </div>
           );
         })}
+        {marquee && (
+          <div
+            className="pointer-events-none absolute z-30 rounded-[2px]"
+            style={{
+              left: Math.min(marquee.x0, marquee.x1),
+              top: Math.min(marquee.y0, marquee.y1),
+              width: Math.abs(marquee.x1 - marquee.x0),
+              height: Math.abs(marquee.y1 - marquee.y0),
+              border: `${1 / view.s}px solid rgb(59 130 246)`,
+              background: "rgb(59 130 246 / 0.15)",
+            }}
+          />
+        )}
       </div>
-      {selected?.kind === "token" && tokens && (
+      {selectedIds.length === 1 && tokens && (
         <TokenActions
-          token={tokens.find((t) => t._id === selected.id)}
+          token={tokens.find((t) => t._id === selectedIds[0])}
           isDm={isDm}
           meId={meId}
+          onDone={() => setSelected(null)}
+        />
+      )}
+      {selectedIds.length > 1 && tokens && (
+        <GroupActions
+          tokens={tokens.filter((t) => selectedIds.includes(t._id) && canControl(t))}
+          isDm={isDm}
           onDone={() => setSelected(null)}
         />
       )}
@@ -873,6 +997,43 @@ function initials(name: string) {
     .join("")
     .slice(0, 2)
     .toUpperCase();
+}
+
+function GroupActions({ tokens, isDm, onDone }: { tokens: Token[]; isDm: boolean; onDone: () => void }) {
+  const remove = useMutation(api.tokens.remove);
+  const setHidden = useMutation(api.tokens.setHidden);
+  const allHidden = tokens.every((t) => t.hidden);
+  return (
+    <div
+      className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-[12px] border border-line bg-card/95 p-1 backdrop-blur-sm"
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <span className="px-3 text-[13px] font-medium tabular-nums">{tokens.length} tokens selected</span>
+      {isDm && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            for (const t of tokens) void setHidden({ tokenId: t._id, hidden: !allHidden });
+          }}
+        >
+          {allHidden ? <Eye size={16} strokeWidth={1.5} /> : <EyeOff size={16} strokeWidth={1.5} />}
+          {allHidden ? "Show to players" : "Hide from players"}
+        </Button>
+      )}
+      <Button
+        variant="danger"
+        size="sm"
+        onClick={() => {
+          for (const t of tokens) void remove({ tokenId: t._id });
+          onDone();
+        }}
+      >
+        <Trash2 size={16} strokeWidth={1.5} />
+        Remove all
+      </Button>
+    </div>
+  );
 }
 
 function TokenActions({
