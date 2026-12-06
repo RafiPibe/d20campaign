@@ -6,17 +6,47 @@ import type { Doc, Id } from "../convex/_generated/dataModel";
 type Message = Doc<"messages">;
 type Roll = NonNullable<Message["roll"]>;
 
-const SHAPES = new Set([4, 6, 8, 10, 12, 20]); // dice the 3D box can draw
+const SHAPES = new Set([4, 6, 8, 10, 12, 20, 100]); // dice the 3D box can draw
 const MAX_DICE = 20;
+
+/**
+ * Split a 1..100 roll into the tens die (10..90, or 100 for "00") and
+ * ones die (1..9, or 10 for "0") used by dice-box-threejs.
+ */
+export function percentileDice(value: number): [tens: number, ones: number] {
+  const tens = Math.floor((value % 100) / 10);
+  const ones = value % 10;
+  return [tens === 0 ? 100 : tens * 10, ones === 0 ? 10 : ones];
+}
 
 // "2d20+1d6@3,17,4": same-sided dice grouped, results listed in that order,
 // so the 3D dice land on what the server already rolled.
 export function notation(roll: Roll): string | null {
   const groups = new Map<number, number[]>();
-  for (const d of roll.dice) groups.set(d.sides, [...(groups.get(d.sides) ?? []), ...d.results]);
+  const add = (sides: number, value: number) => {
+    const list = groups.get(sides);
+    if (list) list.push(value);
+    else groups.set(sides, [value]);
+  };
+  for (const d of roll.dice) {
+    if (!SHAPES.has(d.sides)) return null;
+    for (const r of d.results) {
+      if (d.sides === 100) {
+        const [tens, ones] = percentileDice(r);
+        add(100, tens);
+        add(10, ones);
+      } else {
+        add(d.sides, r);
+      }
+    }
+  }
   const all = [...groups.values()].flat();
-  if (all.length > MAX_DICE || [...groups.keys()].some((s) => !SHAPES.has(s))) return null;
-  return [...groups].map(([s, r]) => `${r.length}d${s}`).join("+") + "@" + all.join(",");
+  if (all.length === 0 || all.length > MAX_DICE) return null;
+  return (
+    [...groups].map(([s, r]) => `${r.length}d${s}`).join("+") +
+    "@" +
+    all.join(",")
+  );
 }
 
 // New rolls wait here until their dice land; history loaded on open never animates.
@@ -42,4 +72,3 @@ export function useRollQueue(campaignId: Id<"campaigns">) {
     done,
   };
 }
-
