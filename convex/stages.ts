@@ -7,8 +7,12 @@ const MAX_STAGES = 50;
 const cleanName = (name: string) => name.trim().slice(0, 40);
 
 export const create = mutation({
-  args: { campaignId: v.id("campaigns"), name: v.string() },
-  handler: async (ctx, { campaignId, name }) => {
+  args: {
+    campaignId: v.id("campaigns"),
+    name: v.string(),
+    folder: v.optional(v.string()),
+  },
+  handler: async (ctx, { campaignId, name, folder }) => {
     await requireMember(ctx, campaignId, "dm");
     const count = (
       await ctx.db
@@ -21,17 +25,29 @@ export const create = mutation({
     return await ctx.db.insert("stages", {
       campaignId,
       name: cleanName(name) || `Stage ${count + 1}`,
+      folder: folder?.trim().slice(0, 40) || undefined,
       gridCells: 30,
     });
   },
 });
 
-export const rename = mutation({
-  args: { stageId: v.id("stages"), name: v.string() },
-  handler: async (ctx, { stageId, name }) => {
+// Rename a stage or move it to a folder ("" = no folder).
+export const update = mutation({
+  args: {
+    stageId: v.id("stages"),
+    name: v.optional(v.string()),
+    folder: v.optional(v.string()),
+  },
+  handler: async (ctx, { stageId, name, folder }) => {
     await requireStage(ctx, stageId, "dm");
-    if (!cleanName(name)) throw new ConvexError("Name the stage");
-    await ctx.db.patch("stages", stageId, { name: cleanName(name) });
+    if (name !== undefined && !cleanName(name))
+      throw new ConvexError("Name the stage");
+    await ctx.db.patch("stages", stageId, {
+      ...(name !== undefined && { name: cleanName(name) }),
+      ...(folder !== undefined && {
+        folder: folder.trim().slice(0, 40) || undefined,
+      }),
+    });
   },
 });
 

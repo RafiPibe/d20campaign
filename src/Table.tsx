@@ -31,6 +31,7 @@ import {
   CloudFog,
   ChevronDown,
   Folder as FolderIcon,
+  FolderOpen,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
@@ -57,7 +58,7 @@ import { cumulativeSquares, FT_PER_SQ } from "./measure";
 import { MeasureOverlay, MeasurePanel, type Measurement } from "./MeasureTool";
 import { snapPoint } from "./shapes";
 import { DrawPanel } from "./DrawTool";
-import { StageBar } from "./Stages";
+import { StageBrowser } from "./Stages";
 import { FogEditor, FogPanel } from "./FogTool";
 import { BoardMenu, PingRings, usePings, type MenuSpot } from "./BoardMenu";
 import { bounds, drawPath, thin, type DrawKind } from "./draw";
@@ -80,6 +81,7 @@ export function Table({
   const campaign = useCampaign(campaignId);
   // The DM can look at any stage; players always see the one the DM bookmarked for them.
   const [stagePick, setStagePick] = useState<Id<"stages"> | null>(null);
+  const [stagesOpen, setStagesOpen] = useState(false);
   const stage = campaign && pickStage(campaign, stagePick);
   const stageId = stage?._id;
   const images = useQuery(api.images.list, stageId ? { stageId } : "skip");
@@ -243,6 +245,15 @@ export function Table({
         </RailButton>
         {isDm && (
           <RailButton
+            label="Stages: browse, organise in folders, move the players"
+            active={stagesOpen}
+            onClick={() => setStagesOpen(!stagesOpen)}
+          >
+            <FolderOpen size={18} strokeWidth={1.5} />
+          </RailButton>
+        )}
+        {isDm && (
+          <RailButton
             label="Map images"
             active={panel === "map"}
             onClick={() => setPanel(panel === "map" ? null : "map")}
@@ -302,13 +313,15 @@ export function Table({
         {!stage && (
           <p className="absolute inset-0 grid place-items-center text-fg3">Waiting for the DM to open a stage</p>
         )}
-        {isDm && stage && (
-          <StageBar
+        {isDm && stage && stagesOpen && (
+          <StageBrowser
             campaignId={campaignId}
             stages={campaign.stages}
             current={stage._id}
             playerStageId={campaign.playerStageId}
+            members={campaign.members}
             onPick={setStagePick}
+            onClose={() => setStagesOpen(false)}
           />
         )}
         {stage && (

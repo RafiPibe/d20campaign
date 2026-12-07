@@ -136,13 +136,24 @@ export const get = query({
     return {
       name: campaign.name,
       playerStageId: campaign.playerStageId ?? null,
-      stages: stages.map((s) => ({
-        _id: s._id,
-        name: s.name,
-        gridCells: s.gridCells,
-        gridRows: s.gridRows ?? null,
-        fog: s.fog ?? false,
-      })),
+      stages: await Promise.all(
+        stages.map(async (s) => {
+          // Thumbnail for the stage browser: the stage's first map picture.
+          const first = await ctx.db
+            .query("images")
+            .withIndex("by_stageId", (q) => q.eq("stageId", s._id))
+            .first();
+          return {
+            _id: s._id,
+            name: s.name,
+            folder: s.folder ?? null,
+            thumb: first ? await ctx.storage.getUrl(first.storageId) : null,
+            gridCells: s.gridCells,
+            gridRows: s.gridRows ?? null,
+            fog: s.fog ?? false,
+          };
+        }),
+      ),
       joinCode: me.role === "dm" ? campaign.joinCode : null,
       me: { userId: me.userId, role: me.role, name: me.name },
       members: members.map((m) => ({

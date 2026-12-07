@@ -35,6 +35,7 @@ export default defineSchema({
   stages: defineTable({
     campaignId: v.id("campaigns"),
     name: v.string(),
+    folder: v.optional(v.string()), // grouping in the DM's stage browser
     gridCells: v.number(), // board width in grid squares
     gridRows: v.optional(v.number()), // board height; unset = grows to cover the map images
     fog: v.optional(v.boolean()), // fog of war on: players see only revealed areas
