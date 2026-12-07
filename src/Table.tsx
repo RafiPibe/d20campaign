@@ -62,7 +62,6 @@ import { bounds, drawPath, thin, type DrawKind } from "./draw";
 import { fogPath, rectPoints, type FogKind } from "./fogShape";
 
 const CELL = 70; // px per grid square at zoom 1
-const FOG_SPAN = 1000 * CELL; // fog reaches this far each way, past any map image
 
 type Campaign = NonNullable<ReturnType<typeof useCampaign>>;
 const useCampaign = (campaignId: Id<"campaigns">) =>
@@ -310,12 +309,7 @@ export function Table({
                     Shield,
                     "GM layer: tokens and drawings only you can see",
                   ],
-                  [
-                    "map",
-                    "Map",
-                    MapIcon,
-                    "Images: move, resize, lock, crop",
-                  ],
+                  ["map", "Map", MapIcon, "Images: move, resize, lock, crop"],
                 ] as const
               ).map(([id, label, Icon, hint]) => (
                 <button
@@ -724,6 +718,34 @@ function Board({
   const [measuring, setMeasuring] = useState<Measurement | null>(null);
   const drawings = useQuery(api.drawings.list, { stageId });
   const fog = useQuery(api.fog.list, { stageId });
+  // Fog is drawn only over the part of the board on screen. A board-wide fog mask gets
+  // multiplied by the zoom; past the browser's size limit the mask fails and the fog
+  // covers everything, so zoomed-in players lost the whole map.
+  const [screen, setScreen] = useState({ w: 0, h: 0 });
+  useEffect(() => {
+    const el = ref.current!;
+    const measure = () => setScreen({ w: el.clientWidth, h: el.clientHeight });
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  const onScreen = {
+    x: Math.floor((-view.x - 50) / view.s),
+    y: Math.floor((-view.y - 50) / view.s),
+    width: Math.ceil((screen.w + 100) / view.s),
+    height: Math.ceil((screen.h + 100) / view.s),
+  };
+  const clipToScreen = (x: number, y: number, w: number, h: number) => {
+    const x0 = Math.max(x, onScreen.x);
+    const y0 = Math.max(y, onScreen.y);
+    return {
+      x: x0,
+      y: y0,
+      width: Math.max(0, Math.min(x + w, onScreen.x + onScreen.width) - x0),
+      height: Math.max(0, Math.min(y + h, onScreen.y + onScreen.height) - y0),
+    };
+  };
   const paintFog = useMutation(api.fog.paint).withOptimisticUpdate(
     (store, args) => {
       const list = store.getQuery(api.fog.list, { stageId });
@@ -1728,21 +1750,9 @@ function Board({
             aria-hidden
           >
             <defs>
-              <mask
-                id="fog-mask"
-                maskUnits="userSpaceOnUse"
-                x={-FOG_SPAN}
-                y={-FOG_SPAN}
-                width={FOG_SPAN * 2}
-                height={FOG_SPAN * 2}
-              >
-                <rect
-                  x={-FOG_SPAN}
-                  y={-FOG_SPAN}
-                  width={FOG_SPAN * 2}
-                  height={FOG_SPAN * 2}
-                  fill="white"
-                />
+              <mask id="fog-mask" maskUnits="userSpaceOnUse" {...onScreen}>
+                {/* Clear by default: only Hide shapes (and Cover all) add fog. */}
+                <rect {...onScreen} fill="black" />
                 {fogShapes!.map((f) =>
                   f.points ? (
                     <path
@@ -1753,10 +1763,12 @@ function Board({
                   ) : (
                     <rect
                       key={f._id}
-                      x={f.x * CELL}
-                      y={f.y * CELL}
-                      width={f.w * CELL}
-                      height={f.h * CELL}
+                      {...clipToScreen(
+                        f.x * CELL,
+                        f.y * CELL,
+                        f.w * CELL,
+                        f.h * CELL,
+                      )}
                       fill={f.reveal ? "black" : "white"}
                     />
                   ),
@@ -1770,10 +1782,7 @@ function Board({
               </mask>
             </defs>
             <rect
-              x={-FOG_SPAN}
-              y={-FOG_SPAN}
-              width={FOG_SPAN * 2}
-              height={FOG_SPAN * 2}
+              {...onScreen}
               fill="var(--color-deep)"
               opacity={isDm ? 0.55 : 1}
               mask="url(#fog-mask)"

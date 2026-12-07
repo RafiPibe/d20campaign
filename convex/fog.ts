@@ -127,14 +127,15 @@ export const reset = mutation({
       await rec.touch("fog", f._id);
       await ctx.db.delete("fog", f._id);
     }
-    // Fog spans ±1000 squares (map images can sit past the board edge); this clears all of it.
-    if (reveal)
+    // The map is clear unless fogged, so "reveal all" just clears; "cover all" adds one
+    // area spanning ±1000 squares (map images can sit past the board edge).
+    if (!reveal)
       rec.created(
         "fog",
         await ctx.db.insert("fog", {
           campaignId,
           stageId,
-          reveal: true,
+          reveal: false,
           x: -1000,
           y: -1000,
           w: 2000,

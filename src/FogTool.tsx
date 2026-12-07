@@ -26,14 +26,12 @@ export function FogPanel({
           role="switch"
           className="mt-0.5 size-4 accent-[var(--color-accent)]"
           checked={on}
-          onChange={(e) =>
-            void setEnabled({ stageId, on: e.target.checked })
-          }
+          onChange={(e) => void setEnabled({ stageId, on: e.target.checked })}
         />
         <span>
           <span className="block text-[14px]">Fog on</span>
           <span className="block text-[12px] text-fg3">
-            Players only see revealed areas. You see the fog dimmed.
+            Hidden areas are covered for players. You see them dimmed.
           </span>
         </span>
       </label>
@@ -92,16 +90,13 @@ export function FogPanel({
         <Button
           size="sm"
           onClick={() =>
-            confirm("Fog the whole map again?") &&
+            confirm("Fog the whole scene?") &&
             void reset({ stageId, reveal: false })
           }
         >
           Cover all
         </Button>
-        <Button
-          size="sm"
-          onClick={() => void reset({ stageId, reveal: true })}
-        >
+        <Button size="sm" onClick={() => void reset({ stageId, reveal: true })}>
           Reveal all
         </Button>
       </div>
