@@ -114,7 +114,8 @@ type Point = { x: number; y: number };
 
 // DM-only overlay in board pixels. With the Fog tool a shape is picked by its edge, so a new
 // shape can still be drawn inside it; with Select it's picked anywhere inside and dragged to
-// move. Once selected, each point can be dragged, and a polygon's corner square resizes it.
+// move. Once selected, each point can be dragged, a polygon's mid-edge dots add points,
+// its corner square resizes it, and Delete removes it.
 export function FogEditor({
   byEdge,
   shapes,
@@ -141,13 +142,15 @@ export function FogEditor({
     e: React.PointerEvent,
     f: FogShape,
     next: (at: Point, start: Point) => number[],
+    initial?: number[], // shown and saved even without moving (a new point)
   ) => {
     if (!f.points) return;
     const from = f.points;
     const el = e.currentTarget;
     el.setPointerCapture(e.pointerId);
     const start = toBoard(e.clientX, e.clientY);
-    let out = from;
+    let out = initial ?? from;
+    if (initial) onPreview({ id: f._id, points: initial });
     const move = (m: PointerEvent) =>
       onPreview({
         id: f._id,
@@ -222,6 +225,46 @@ export function FogEditor({
               }}
             />
           ))}
+          {/* Polygons: a dot mid-edge adds a point there; drag it to place the point. */}
+          {!sel.kind &&
+            Array.from({ length: pts.length / 2 }, (_, i) => {
+              const j = ((i + 1) % (pts.length / 2)) * 2;
+              const mx = (pts[i * 2] + pts[j]) / 2;
+              const my = (pts[i * 2 + 1] + pts[j + 1]) / 2;
+              const at = i * 2 + 2; // new point goes right after point i
+              return (
+                <circle
+                  key={`mid${i}`}
+                  cx={mx}
+                  cy={my}
+                  r={r * 0.65}
+                  fill="var(--color-accent)"
+                  fillOpacity={0.75}
+                  className="pointer-events-auto cursor-copy"
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.stopPropagation();
+                    const withPoint = [
+                      ...pts.slice(0, at),
+                      mx,
+                      my,
+                      ...pts.slice(at),
+                    ];
+                    drag(
+                      e,
+                      sel,
+                      (p) =>
+                        withPoint.map((v, k) =>
+                          k === at ? p.x : k === at + 1 ? p.y : v,
+                        ),
+                      withPoint,
+                    );
+                  }}
+                >
+                  <title>Add a point</title>
+                </circle>
+              );
+            })}
           {!sel.kind && (
             <rect
               x={box.r + r}

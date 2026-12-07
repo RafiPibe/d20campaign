@@ -90,6 +90,20 @@ export const update = mutation({
   },
 });
 
+// DM deletes one fog area.
+export const remove = mutation({
+  args: { fogId: v.id("fog") },
+  handler: async (ctx, { fogId }) => {
+    const f = await ctx.db.get("fog", fogId);
+    if (!f) return;
+    const me = await requireMember(ctx, f.campaignId, "dm");
+    const rec = recorder(ctx);
+    await rec.touch("fog", fogId);
+    await ctx.db.delete("fog", fogId);
+    await rec.commit(f.campaignId, me);
+  },
+});
+
 // DM starts over: everything fogged, or everything revealed.
 export const reset = mutation({
   args: { campaignId: v.id("campaigns"), reveal: v.boolean() },

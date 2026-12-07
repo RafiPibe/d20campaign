@@ -166,7 +166,10 @@ export function Table({
         <RailButton
           label="Select (drag a box to pick several tokens)"
           active={tool === "select"}
-          onClick={() => setTool("select")}
+          onClick={() => {
+            setTool("select");
+            if (panel === "draw" || panel === "fog") setPanel(null); // their windows belong to their tools
+          }}
         >
           <MousePointer2 size={18} strokeWidth={1.5} />
         </RailButton>
@@ -191,9 +194,15 @@ export function Table({
           label="Draw on the map"
           active={tool === "draw"}
           onClick={() => {
+            // Clicking the active tool again turns it off, not just its window.
+            if (tool === "draw") {
+              setTool("select");
+              if (panel === "draw") setPanel(null);
+              return;
+            }
             if (layer === "map") setLayer("tokens");
             setTool("draw");
-            setPanel(panel === "draw" ? null : "draw");
+            setPanel("draw");
           }}
         >
           <Brush size={18} strokeWidth={1.5} />
@@ -203,9 +212,14 @@ export function Table({
             label="Fog of war (GM layer)"
             active={tool === "fog"}
             onClick={() => {
+              if (tool === "fog") {
+                setTool("select");
+                if (panel === "fog") setPanel(null);
+                return;
+              }
               setLayer("gm");
               setTool("fog");
-              setPanel(panel === "fog" ? null : "fog");
+              setPanel("fog");
             }}
           >
             <CloudFog size={18} strokeWidth={1.5} />
@@ -615,6 +629,10 @@ function Board({
     const list = store.getQuery(api.fog.list, { campaignId });
     if (list) store.setQuery(api.fog.list, { campaignId }, list.map((f) => (f._id === fogId ? { ...f, points } : f)));
   });
+  const removeFog = useMutation(api.fog.remove).withOptimisticUpdate((store, { fogId }) => {
+    const list = store.getQuery(api.fog.list, { campaignId });
+    if (list) store.setQuery(api.fog.list, { campaignId }, list.filter((f) => f._id !== fogId));
+  });
   // Fog shape being drawn, the selected one, and a live reshape preview. Board pixels.
   const [fogLine, setFogLine] = useState<{ kind: FogKind; points: number[] } | null>(null);
   const [fogSel, setFogSel] = useState<Id<"fog"> | null>(null);
@@ -718,6 +736,11 @@ function Board({
         e.preventDefault();
       } else if (e.key === "Escape") {
         setSelected(null);
+        setFogSel(null);
+      } else if ((e.key === "Delete" || e.key === "Backspace") && fogSel) {
+        e.preventDefault();
+        void removeFog({ fogId: fogSel });
+        setFogSel(null);
       } else if (
         (e.key === "Delete" || e.key === "Backspace") &&
         selected?.kind === "tokens"
