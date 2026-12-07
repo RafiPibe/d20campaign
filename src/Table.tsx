@@ -10,7 +10,6 @@ import {
   Minus,
   Plus,
   Trash2,
-  Dices,
   Lock,
   LockOpen,
   Crop as CropIcon,
@@ -39,7 +38,7 @@ import { DiceRoller } from "./DiceRoller";
 import { DiceTray } from "./Dice";
 import { useRollQueue } from "./rolls";
 import usePresence from "@convex-dev/presence/react";
-import { Button } from "./ui";
+import { Button, D20sIcon } from "./ui";
 import { errorText } from "./errors";
 import { CHARACTER_DRAG, Characters } from "./Characters";
 import { TokenDisc, type TokenFrame } from "./TokenFrame";
@@ -355,7 +354,7 @@ export function Table({
           active={panel === "dice"}
           onClick={() => setPanel(panel === "dice" ? null : "dice")}
         >
-          <Dices size={18} strokeWidth={1.5} />
+          <D20sIcon />
         </RailButton>
         {isDm && (
           <RailButton
