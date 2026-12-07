@@ -41,12 +41,8 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   );
 }
 
-// Two d20s in lucide's line style (lucide has no d20), drawn from the logo's die.
-// The front die masks the back one so their lines don't cross.
-const D20 = "M12 2 21 7v10l-9 5-9-5V7zM12 2 7.5 15h9zM3 7l4.5 8M21 7l-4.5 8M7.5 15 12 22l4.5-7";
-const D20_HULL = "M12 2 21 7v10l-9 5-9-5V7z";
-const FRONT = "translate(8 7.5) scale(0.65)";
-export function D20sIcon({ size = 18, strokeWidth = 1.5 }: { size?: number; strokeWidth?: number }) {
+// A d20 in lucide's line style (lucide has no d20), drawn like the logo's die.
+export function D20Icon({ size = 18, strokeWidth = 1.5 }: { size?: number; strokeWidth?: number }) {
   return (
     <svg
       width={size}
@@ -59,15 +55,7 @@ export function D20sIcon({ size = 18, strokeWidth = 1.5 }: { size?: number; stro
       strokeLinecap="round"
       aria-hidden
     >
-      <mask id="d20s-back" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
-        <rect width="24" height="24" fill="white" />
-        <path d={D20_HULL} transform={FRONT} fill="black" stroke="black" strokeWidth={strokeWidth * 2.5} vectorEffect="non-scaling-stroke" />
-      </mask>
-      {/* Mask on a plain group: on the transformed path it would be scaled too. */}
-      <g mask="url(#d20s-back)">
-        <path d={D20} transform="translate(1 1) scale(0.6)" vectorEffect="non-scaling-stroke" />
-      </g>
-      <path d={D20} transform={FRONT} vectorEffect="non-scaling-stroke" />
+      <path d="M12 2 21 7v10l-9 5-9-5V7zM12 2 7.5 15h9zM3 7l4.5 8M21 7l-4.5 8M7.5 15 12 22l4.5-7" />
     </svg>
   );
 }

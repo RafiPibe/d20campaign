@@ -38,7 +38,7 @@ import { DiceRoller } from "./DiceRoller";
 import { DiceTray } from "./Dice";
 import { useRollQueue } from "./rolls";
 import usePresence from "@convex-dev/presence/react";
-import { Button, D20sIcon } from "./ui";
+import { Button, D20Icon } from "./ui";
 import { errorText } from "./errors";
 import { CHARACTER_DRAG, Characters } from "./Characters";
 import { TokenDisc, type TokenFrame } from "./TokenFrame";
@@ -354,7 +354,7 @@ export function Table({
           active={panel === "dice"}
           onClick={() => setPanel(panel === "dice" ? null : "dice")}
         >
-          <D20sIcon />
+          <D20Icon />
         </RailButton>
         {isDm && (
           <RailButton
