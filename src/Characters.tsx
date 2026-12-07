@@ -1,6 +1,13 @@
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
-import { ChevronDown, Folder, ImageUp, Plus, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  Folder,
+  FolderPlus,
+  ImageUp,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { compressImage } from "./compress";
@@ -30,13 +37,36 @@ export function Characters({
   const create = useMutation(api.characters.create);
   const [open, setOpen] = useState<Id<"characters"> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const update = useMutation(api.characters.update);
+  const [extraFolders, setExtraFolders] = useState<string[]>([]); // made with +, still empty
+  const [dropOn, setDropOn] = useState<string | null>(null);
+  // Folders take character rows dragged onto them; the empty list area means "no folder".
+  const dropProps = (folder: string) => ({
+    onDragOver: (e: React.DragEvent) => {
+      if (!isDm || !e.dataTransfer.types.includes(CHARACTER_DRAG)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setDropOn(folder);
+    },
+    onDragLeave: () => setDropOn(null),
+    onDrop: (e: React.DragEvent) => {
+      e.stopPropagation();
+      setDropOn(null);
+      const characterId = e.dataTransfer.getData(
+        CHARACTER_DRAG,
+      ) as Id<"characters">;
+      if (characterId)
+        void update({ characterId, folder }).catch((err) =>
+          setError(errorText(err)),
+        );
+    },
+  });
   if (characters === undefined)
     return <p className="p-4 text-[13px] text-fg3">Loading</p>;
 
-  const folders = [...new Set(characters.map((c) => c.folder ?? ""))].sort(
-    (a, b) => (a === "" ? -1 : b === "" ? 1 : a.localeCompare(b)),
-  );
-  const folderNames = folders.filter(Boolean);
+  const folders = [
+    ...new Set([...characters.map((c) => c.folder ?? ""), ...extraFolders]),
+  ].sort((a, b) => (a === "" ? -1 : b === "" ? 1 : a.localeCompare(b)));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -44,6 +74,7 @@ export function Characters({
         <div className="flex items-center gap-2 border-b border-line p-3">
           <Button
             size="sm"
+            className="whitespace-nowrap"
             onClick={() => {
               setError(null);
               create({ campaignId, name: "New character" }).then(setOpen, (e) =>
@@ -54,6 +85,17 @@ export function Characters({
             <Plus size={16} strokeWidth={1.5} />
             New character
           </Button>
+          <Button
+            size="sm"
+            title="New folder (drag characters into it)"
+            aria-label="New folder"
+            onClick={() => {
+              const name = prompt("Folder name")?.trim().slice(0, 40);
+              if (name) setExtraFolders((f) => [...f, name]);
+            }}
+          >
+            <FolderPlus size={16} strokeWidth={1.5} />
+          </Button>
           <p className="text-[12px] text-fg3">Drag onto the map to place</p>
         </div>
       )}
@@ -63,7 +105,10 @@ export function Characters({
         </p>
       )}
       {error && <p className="px-4 pt-3 text-[13px] text-neg">{error}</p>}
-      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+      <div
+        className={`min-h-0 flex-1 overflow-y-auto p-2 ${dropOn === "" ? "bg-raised/40" : ""}`}
+        {...dropProps("")}
+      >
         {characters.length === 0 && (
           <p className="px-2 py-1 text-[13px] text-fg3">
             {isDm
@@ -81,14 +126,18 @@ export function Characters({
               c={c}
               isDm={isDm}
               members={members}
-              folderNames={folderNames}
               open={open === c._id}
               onToggle={() => setOpen(open === c._id ? null : c._id)}
             />
           ));
           if (!folder) return <div key="">{rows}</div>;
           return (
-            <details key={folder} open className="group/folder mt-2">
+            <details
+              key={folder}
+              open
+              className={`group/folder mt-2 rounded-[10px] ${dropOn === folder ? "ring-2 ring-accent" : ""}`}
+              {...dropProps(folder)}
+            >
               <summary className="flex h-8 cursor-pointer list-none items-center gap-2 rounded-[8px] px-2 text-[13px] text-fg2 hover:bg-raised">
                 <ChevronDown
                   size={14}
@@ -131,14 +180,12 @@ function CharacterRow({
   c,
   isDm,
   members,
-  folderNames,
   open,
   onToggle,
 }: {
   c: Character;
   isDm: boolean;
   members: Member[];
-  folderNames: string[];
   open: boolean;
   onToggle: () => void;
 }) {
@@ -165,22 +212,12 @@ function CharacterRow({
           </span>
         </span>
       </button>
-      {open && isDm && (
-        <CharacterEditor c={c} members={members} folderNames={folderNames} />
-      )}
+      {open && isDm && <CharacterEditor c={c} members={members} />}
     </div>
   );
 }
 
-function CharacterEditor({
-  c,
-  members,
-  folderNames,
-}: {
-  c: Character;
-  members: Member[];
-  folderNames: string[];
-}) {
+function CharacterEditor({ c, members }: { c: Character; members: Member[] }) {
   // Optimistic, so ticking a controller or frame responds instantly.
   const update = useMutation(api.characters.update).withOptimisticUpdate(
     (store, { characterId, ...patch }) => {
@@ -210,7 +247,6 @@ function CharacterEditor({
   const setImage = useMutation(api.characters.setImage);
   const remove = useMutation(api.characters.remove);
   const [name, setName] = useState(c.name);
-  const [folder, setFolder] = useState(c.folder ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const save = (patch: Parameters<typeof update>[0]) =>
@@ -267,7 +303,9 @@ function CharacterEditor({
           role="switch"
           className="size-4 accent-[var(--color-accent)]"
           checked={c.showName ?? false}
-          onChange={(e) => save({ characterId: c._id, showName: e.target.checked })}
+          onChange={(e) =>
+            save({ characterId: c._id, showName: e.target.checked })
+          }
         />
         Always show name on the map
       </label>
@@ -280,24 +318,6 @@ function CharacterEditor({
           onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
         />
       </Field>
-      <Field label="Folder">
-        <input
-          value={folder}
-          maxLength={40}
-          list={`folders-${c._id}`}
-          placeholder="e.g. Party, Goblins"
-          onChange={(e) => setFolder(e.target.value)}
-          onBlur={() =>
-            folder !== (c.folder ?? "") && save({ characterId: c._id, folder })
-          }
-          onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
-        />
-      </Field>
-      <datalist id={`folders-${c._id}`}>
-        {folderNames.map((f) => (
-          <option key={f} value={f} />
-        ))}
-      </datalist>
       <fieldset className="flex flex-col gap-1">
         <legend className="mb-1 text-[13px] text-fg2">Controlled by</legend>
         {players.length === 0 && (
