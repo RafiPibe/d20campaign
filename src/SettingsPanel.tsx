@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
-import { Trash2 } from "lucide-react";
+import { ChevronDown, Trash2 } from "lucide-react";
 import type { Id } from "../convex/_generated/dataModel";
 import { api } from "../convex/_generated/api";
 import { errorText } from "./errors";
@@ -15,16 +15,6 @@ import { Button, Field } from "./ui";
 type Bool = {
   [K in keyof Settings]: Settings[K] extends boolean ? K : never;
 }[keyof Settings];
-
-const SECTIONS = [
-  ["display", "Display"],
-  ["access", "Accessibility"],
-  ["graphics", "Graphics"],
-  ["audio", "Audio"],
-  ["chat", "Chat"],
-  ["dice", "Dice"],
-  ["keys", "Shortcuts"],
-] as const;
 
 const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl";
 const SHORTCUTS: [string[], string][] = [
@@ -102,6 +92,7 @@ function Slider({
   );
 }
 
+// A collapsible group, like a drawer: the header toggles it; open ones are remembered.
 function Section({
   id,
   title,
@@ -111,13 +102,37 @@ function Section({
   title: string;
   children: React.ReactNode;
 }) {
+  const { settingsOpen } = useSettings();
+  const open = settingsOpen.includes(id);
   return (
-    <section
-      id={`settings-${id}`}
-      className="flex scroll-mt-14 flex-col gap-1 border-t border-line pt-6 first:border-0 first:pt-0"
-    >
-      <h2 className="mb-2 font-medium">{title}</h2>
-      {children}
+    <section className="overflow-hidden rounded-[12px] border border-line bg-card">
+      <h2>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={`settings-${id}`}
+          onClick={() =>
+            setSettings({
+              settingsOpen: open
+                ? settingsOpen.filter((x) => x !== id)
+                : [...settingsOpen, id],
+            })
+          }
+          className={`flex h-12 w-full items-center justify-between px-4 text-left text-[14px] font-medium transition-colors hover:bg-raised ${open ? "border-b border-line" : ""}`}
+        >
+          {title}
+          <ChevronDown
+            size={16}
+            strokeWidth={1.5}
+            className={`text-fg3 transition-transform ${open ? "rotate-180" : ""}`}
+          />
+        </button>
+      </h2>
+      {open && (
+        <div id={`settings-${id}`} className="flex flex-col gap-1 p-2">
+          {children}
+        </div>
+      )}
     </section>
   );
 }
@@ -139,33 +154,10 @@ export function SettingsPanel({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-      {/* Jump to a category; the list itself stays one scroll. */}
-      <nav
-        aria-label="Settings categories"
-        className="sticky top-0 z-10 flex flex-wrap gap-1 border-b border-line bg-page/95 px-4 py-3 backdrop-blur-sm"
-      >
-        {SECTIONS.map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() =>
-              document
-                .getElementById(`settings-${id}`)
-                ?.scrollIntoView({
-                  behavior: settings.reduceMotion ? "auto" : "smooth",
-                })
-            }
-            className="h-7 rounded-[8px] border border-line px-2.5 text-[12px] text-fg2 transition-colors hover:border-line-strong hover:text-fg"
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
-
-      <div className="flex flex-col gap-6 p-4">
+      <div className="flex flex-col gap-2 p-4">
         <Section id="display" title="Personalisation and display">
           <form
-            className="mb-2 flex flex-col gap-3"
+            className="mb-2 flex flex-col gap-3 p-2"
             onSubmit={(e) => {
               e.preventDefault();
               setStatus(null);
@@ -377,13 +369,8 @@ export function SettingsPanel({
           </p>
         </Section>
 
-        <p className="text-[12px] text-fg3">
-          Settings are saved in this browser only
-        </p>
-
-        <section className="flex flex-col gap-2 border-t border-line pt-6">
-          <h2 className="font-medium">Credits</h2>
-          <p className="text-[13px] text-fg2">
+        <Section id="credits" title="Credits">
+          <p className="p-2 text-[13px] text-fg2">
             Status marker icons by Lorc, Delapouite, Skoll, Felbrigg, Sbed and
             Carl Olsen from{" "}
             <a
@@ -396,7 +383,11 @@ export function SettingsPanel({
             </a>
             , licensed CC BY 3.0
           </p>
-        </section>
+        </Section>
+
+        <p className="px-1 pt-2 text-[12px] text-fg3">
+          Settings are saved in this browser only
+        </p>
 
         {campaign.isDm && (
           <DeleteCampaign campaign={campaign} onDeleted={onDeleted} />
