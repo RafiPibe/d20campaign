@@ -67,34 +67,44 @@ function Glyph({ id, className }: { id: string; className?: string }) {
   );
 }
 
-/** Active markers drawn across the top of a token, sized with it. */
-export function MarkerBadges({ markers, px }: { markers: string[]; px: number }) {
+/** Active markers as round badges on the token's rim, starting top-right and running clockwise. */
+export function MarkerBadges({
+  markers,
+  px,
+}: {
+  markers: string[];
+  px: number;
+}) {
   const known = markers.filter((m) => MARKER_ICONS[m] || COLOR_HEX[m]);
   if (!known.length) return null;
-  const s = Math.max(10, Math.round(px * 0.26));
+  const s = Math.max(12, Math.round(px * 0.26));
+  const r = px * 0.4; // on the rim, so badges overlap the frame and not the face
+  const step = (2 * Math.asin(Math.min(1, s / 2 / r)) * 180) / Math.PI + 4; // badge width as an angle, plus a gap
   return (
     <div
-      className="pointer-events-none absolute inset-x-0 top-0 flex -translate-y-1/2 flex-wrap justify-center gap-0.5"
+      className="pointer-events-none absolute inset-0"
       title={known.map((m) => LABEL[m]).join(", ")}
     >
-      {known.map((m) =>
-        COLOR_HEX[m] ? (
+      {known.map((m, i) => {
+        const a = ((-45 + i * step) * Math.PI) / 180;
+        return (
           <span
             key={m}
-            className="rounded-full border-2 border-[#12110f]"
-            style={{ width: s, height: s, background: COLOR_HEX[m] }}
-          />
-        ) : (
-          // Fixed dark tile on the map in both themes, like the fog.
-          <span
-            key={m}
-            className="grid place-items-center rounded-[4px] border border-[#efe9de]/70 bg-[#12110f] text-[#efe9de]"
-            style={{ width: s, height: s }}
+            className="absolute grid place-items-center rounded-full shadow-[0_1px_3px_rgba(0,0,0,0.5)]"
+            style={{
+              width: s,
+              height: s,
+              left: px / 2 + r * Math.cos(a) - s / 2,
+              top: px / 2 + r * Math.sin(a) - s / 2,
+              // Fixed colours on the map in both themes, like the fog.
+              background: COLOR_HEX[m] ?? "#efe9de",
+              color: "#12110f",
+            }}
           >
-            <Glyph id={m} className="size-[80%]" />
+            {!COLOR_HEX[m] && <Glyph id={m} className="size-[72%]" />}
           </span>
-        ),
-      )}
+        );
+      })}
     </div>
   );
 }
@@ -225,14 +235,6 @@ export function MarkerPicker({
                 <p className="py-4 text-[13px] text-fg3">No marker matches</p>
               )}
             </div>
-            <a
-              href="https://game-icons.net"
-              target="_blank"
-              rel="noreferrer"
-              className="mt-2 block text-[11px] text-fg3 hover:text-fg2"
-            >
-              Icons from game-icons.net, CC BY 3.0
-            </a>
           </div>
         )}
       </div>

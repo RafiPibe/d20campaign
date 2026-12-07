@@ -96,6 +96,17 @@ export function SettingsPanel({ campaign, onDeleted }: { campaign: CampaignInfo;
         <p className="mt-2 px-2 text-[12px] text-fg3">Saved in this browser only</p>
       </section>
 
+      <section className="flex flex-col gap-2 border-t border-line pt-6">
+        <h2 className="font-medium">Credits</h2>
+        <p className="text-[13px] text-fg2">
+          Status marker icons by Lorc, Delapouite, Skoll, Felbrigg, Sbed and Carl Olsen from{" "}
+          <a href="https://game-icons.net" target="_blank" rel="noreferrer" className="text-fg underline underline-offset-2 hover:text-accent">
+            game-icons.net
+          </a>
+          , licensed CC BY 3.0
+        </p>
+      </section>
+
       {campaign.isDm && <DeleteCampaign campaign={campaign} onDeleted={onDeleted} />}
     </div>
   );
