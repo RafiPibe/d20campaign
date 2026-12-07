@@ -80,6 +80,17 @@ export function Table({
   const [stagePick, setStagePick] = useState<Id<"stages"> | null>(null);
   const [browser, setBrowser] = useState<BrowserTab | null>(null);
   const [readyStage, setReadyStage] = useState<Id<"stages"> | null>(null);
+  // The board on screen lags the chosen stage so the old one can fade out first.
+  const [shownId, setShownId] = useState<Id<"stages"> | null>(null);
+  const targetId = (campaign && pickStage(campaign, stagePick)?._id) ?? null;
+  useEffect(() => {
+    if (targetId === shownId) return;
+    const t = setTimeout(() => setShownId(targetId), shownId ? 300 : 0); // 300 ms = the veil's fade-in
+    return () => clearTimeout(t);
+  }, [targetId, shownId]);
+  const shown = campaign?.stages.find((s) => s._id === shownId);
+  const covered =
+    targetId !== shownId || (shownId !== null && readyStage !== shownId);
   // DM: fetch every stage's map picture in the background so switching stages is quick.
   const thumbs =
     campaign?.me.role === "dm"
@@ -351,30 +362,27 @@ export function Table({
             onClose={() => setBrowser(null)}
           />
         )}
-        {stage && (
+        {shown && (
           // Keyed by stage: switching remounts the board.
-          <div key={stage._id} className="absolute inset-0">
+          <div key={shown._id} className="absolute inset-0">
             <Board
               campaignId={campaignId}
-              stage={stage}
+              stage={shown}
               campaign={campaign}
               view={view}
               setView={setView}
               tool={tool}
               layer={layer}
               onSwitchToTokens={() => setLayer("tokens")}
-              onReady={() => setReadyStage(stage._id)}
+              onReady={() => setReadyStage(shown._id)}
             />
           </div>
         )}
-        {stage && (
-          // Remounts with each stage: covers the board until its map has loaded, then fades out.
-          <div
-            key={`veil-${stage._id}`}
-            aria-hidden
-            className={`pointer-events-none absolute inset-0 z-[25] bg-page transition-opacity duration-700 ease-out ${readyStage === stage._id ? "opacity-0" : "opacity-100"}`}
-          />
-        )}
+        {/* Stage switch: fades over the old board, holds while the new one loads, fades away. */}
+        <div
+          aria-hidden
+          className={`pointer-events-none absolute inset-0 z-[25] bg-page transition-opacity ease-out ${covered ? "opacity-100 duration-300" : "opacity-0 duration-700"}`}
+        />
         <DiceTray message={rolls.current} onDone={rolls.done} />
         {isDm && images?.length === 0 && panel === null && !browser && (
           <Button
