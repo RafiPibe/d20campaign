@@ -102,6 +102,10 @@ export function Table({
   const addImage = useMutation(api.images.add);
   const stage = campaign && pickStage(campaign, stagePick);
   const stageId = stage?._id;
+  // The DM's view is their own: pin it to whatever stage they're on (also after that stage
+  // is deleted), so moving the players' bookmark later doesn't drag the DM along.
+  if (campaign?.me.role === "dm" && stageId && stagePick !== stageId)
+    setStagePick(stageId);
   const images = useQuery(api.images.list, stageId ? { stageId } : "skip");
   const rolls = useRollQueue(campaignId);
   const [panel, setPanel] = useState<

@@ -462,20 +462,23 @@ export function StageBrowser({
                       />
                     </span>
                   )}
-                  <span className="absolute top-2.5 right-2.5 flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-                    {!images && !playersHere && (
-                      <button
-                        title="Move players here"
-                        className={iconBtn}
-                        onClick={() =>
-                          void movePlayers({
-                            stageId: it.id as Id<"stages">,
-                          }).catch(fail)
-                        }
-                      >
-                        <Bookmark size={14} strokeWidth={1.75} />
-                      </button>
-                    )}
+                  {/* Where the bookmark would sit: an outline on hover; click to move the players here. */}
+                  {!images && !playersHere && (
+                    <button
+                      title="Move players here"
+                      aria-label={`Move players to ${it.name}`}
+                      className="absolute top-0.5 left-2.5 text-accent opacity-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)] transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:[&>svg]:fill-current/40"
+                      onClick={() =>
+                        void movePlayers({
+                          stageId: it.id as Id<"stages">,
+                        }).catch(fail)
+                      }
+                    >
+                      <Bookmark size={18} strokeWidth={1.75} />
+                    </button>
+                  )}
+                  {/* Card actions sit along the bottom of the thumbnail. */}
+                  <span className="absolute right-2.5 bottom-[38px] flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
                     <button
                       title="Rename"
                       className={iconBtn}
