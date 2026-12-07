@@ -68,6 +68,31 @@ import { fogPath, rectPoints, type FogKind } from "./fogShape";
 const CELL = 70; // px per grid square at zoom 1
 
 type Campaign = NonNullable<ReturnType<typeof useCampaign>>;
+
+// Like useState, but kept in this browser (per key) so a refresh comes back to the same spot.
+// Storage can be blocked; then it behaves like plain useState.
+function useSaved<T>(key: string, initial: T, valid: (v: unknown) => boolean) {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const v: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+      return valid(v) ? (v as T) : initial;
+    } catch {
+      return initial;
+    }
+  });
+  useEffect(() => {
+    // Debounced: panning changes the view every frame.
+    const t = setTimeout(() => {
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch {
+        /* storage blocked: nothing to keep */
+      }
+    }, 300);
+    return () => clearTimeout(t);
+  }, [key, value]);
+  return [value, setValue] as const;
+}
 const useCampaign = (campaignId: Id<"campaigns">) =>
   useQuery(api.campaigns.get, { campaignId });
 
@@ -80,7 +105,12 @@ export function Table({
 }) {
   const campaign = useCampaign(campaignId);
   // The DM can look at any stage; players always see the one the DM bookmarked for them.
-  const [stagePick, setStagePick] = useState<Id<"stages"> | null>(null);
+  // A stage that no longer exists falls back in pickStage.
+  const [stagePick, setStagePick] = useSaved<Id<"stages"> | null>(
+    `d20campaign.stage.${campaignId}`,
+    null,
+    (v) => typeof v === "string",
+  );
   const [browser, setBrowser] = useState<BrowserTab | null>(null);
   const [readyStage, setReadyStage] = useState<Id<"stages"> | null>(null);
   // The board on screen lags the chosen stage so the old one can fade out first.
@@ -118,7 +148,16 @@ export function Table({
   const [panel, setPanel] = useState<
     "dice" | "measure" | "draw" | "text" | "fog" | null
   >(null);
-  const [view, setView] = useState({ x: 48, y: 48, s: 0.8 });
+  const [view, setView] = useSaved(
+    `d20campaign.view.${campaignId}`,
+    { x: 48, y: 48, s: 0.8 },
+    (v) =>
+      !!v &&
+      ["x", "y", "s"].every((k) =>
+        Number.isFinite((v as Record<string, unknown>)[k]),
+      ) &&
+      (v as { s: number }).s > 0,
+  );
   const [side, setSide] = useState<"chat" | "characters" | "settings">("chat");
   const [tool, setTool] = useState<Tool>("select");
   // DM's working layer. Players always work on the token layer.
