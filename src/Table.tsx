@@ -58,6 +58,7 @@ import { cumulativeSquares, FT_PER_SQ } from "./measure";
 import { MeasureOverlay, MeasurePanel, type Measurement } from "./MeasureTool";
 import { snapPoint } from "./shapes";
 import { DrawPanel } from "./DrawTool";
+import { ColorPicker } from "./ColorPicker";
 import { TextEntry, TextPanel, TextShape } from "./TextTool";
 import { TurnOrder } from "./TurnOrder";
 import { EffectsLayer, EffectsPanel } from "./Effects";
@@ -569,6 +570,7 @@ export function Table({
           campaignId={campaignId}
           members={campaign.members}
           isDm={isDm}
+          meId={campaign.me.userId}
           online={online}
         />
       </div>
@@ -2852,15 +2854,20 @@ function PlayerPills({
   campaignId,
   members,
   isDm,
+  meId,
   online,
 }: {
   campaignId: Id<"campaigns">;
   members: Campaign["members"];
   isDm: boolean;
+  meId: Id<"users">;
   online: Set<string> | undefined; // undefined while loading: show everyone as online
 }) {
   const kick = useMutation(api.campaigns.kick);
+  const setColor = useMutation(api.campaigns.setColor);
   const [open, setOpen] = useState<Id<"users"> | null>(null);
+  // Clicking my own name goes straight to the picker; the DM picks Colour or Kick for others.
+  const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!open) return;
@@ -2884,6 +2891,7 @@ function PlayerPills({
     <ul className="hud absolute bottom-3 left-3 flex max-w-[calc(100%-24px)] flex-wrap gap-1">
       {members.map((m) => {
         const canKick = isDm && m.role !== "dm";
+        const mine = m.userId === meId;
         const away = online !== undefined && !online.has(m.userId);
         const status =
           online === undefined ? undefined : away ? "Offline" : "Online";
@@ -2908,13 +2916,14 @@ function PlayerPills({
           "flex h-8 items-center gap-2 rounded-[8px] border border-line bg-card/90 px-3 text-[13px] backdrop-blur-sm";
         return (
           <li key={m.userId} className="relative" data-pill>
-            {canKick ? (
+            {canKick || mine ? (
               <button
                 className={`${pill} transition-colors hover:border-line-strong ${open === m.userId ? "border-line-strong" : ""}`}
                 aria-expanded={open === m.userId}
-                title={status}
+                title={mine ? "Change your colour" : status}
                 onClick={() => {
                   setError(null);
+                  setPicking(mine);
                   setOpen(open === m.userId ? null : m.userId);
                 }}
               >
@@ -2927,20 +2936,51 @@ function PlayerPills({
             )}
             {open === m.userId && (
               <div className="absolute bottom-full left-0 z-30 mb-2 flex flex-col gap-1 rounded-[10px] border border-line bg-card p-1 shadow-[0_8px_24px_rgba(0,0,0,0.4)] motion-safe:animate-[rise_160ms_var(--ease-out)]">
-                <Button
-                  variant="danger"
-                  size="sm"
-                  className="whitespace-nowrap"
-                  onClick={() =>
-                    void kick({ campaignId, userId: m.userId }).then(
-                      () => setOpen(null),
-                      (e) => setError(errorText(e)),
-                    )
-                  }
-                >
-                  <UserX size={16} strokeWidth={1.5} />
-                  Kick {m.name}
-                </Button>
+                {picking ? (
+                  <ColorPicker
+                    value={m.color}
+                    onCancel={() => setOpen(null)}
+                    onSave={(color) =>
+                      void setColor({
+                        campaignId,
+                        userId: m.userId,
+                        color,
+                      }).then(
+                        () => setOpen(null),
+                        (e) => setError(errorText(e)),
+                      )
+                    }
+                  />
+                ) : (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="justify-start whitespace-nowrap"
+                      onClick={() => setPicking(true)}
+                    >
+                      <span
+                        className="size-3.5 rounded-full border border-line-strong"
+                        style={{ background: m.color }}
+                      />
+                      Change colour
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      className="justify-start whitespace-nowrap"
+                      onClick={() =>
+                        void kick({ campaignId, userId: m.userId }).then(
+                          () => setOpen(null),
+                          (e) => setError(errorText(e)),
+                        )
+                      }
+                    >
+                      <UserX size={16} strokeWidth={1.5} />
+                      Kick {m.name}
+                    </Button>
+                  </>
+                )}
                 {error && (
                   <p className="px-2 pb-1 text-[12px] text-neg">{error}</p>
                 )}

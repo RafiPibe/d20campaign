@@ -235,6 +235,29 @@ export const purge = internalMutation({
 
 // DM only. Removes a player from the campaign and from every character they controlled.
 // shortcut: they can rejoin with the join code; add a ban list if that becomes a problem.
+// Your own colour, or (DM) anyone's. Used for your name, pings, measures and new tokens.
+export const setColor = mutation({
+  args: {
+    campaignId: v.id("campaigns"),
+    userId: v.id("users"),
+    color: v.string(),
+  },
+  handler: async (ctx, { campaignId, userId, color }) => {
+    const me = await requireMember(ctx, campaignId);
+    if (userId !== me.userId && me.role !== "dm")
+      throw new ConvexError("You can only change your own colour");
+    if (!/^#[0-9a-f]{6}$/i.test(color)) throw new ConvexError("Pick a colour");
+    const member = await ctx.db
+      .query("members")
+      .withIndex("by_campaignId_and_userId", (q) =>
+        q.eq("campaignId", campaignId).eq("userId", userId),
+      )
+      .unique();
+    if (!member) throw new ConvexError("That player already left");
+    await ctx.db.patch("members", member._id, { color: color.toLowerCase() });
+  },
+});
+
 export const kick = mutation({
   args: { campaignId: v.id("campaigns"), userId: v.id("users") },
   handler: async (ctx, { campaignId, userId }) => {
