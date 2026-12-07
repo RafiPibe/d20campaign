@@ -1783,7 +1783,7 @@ function Board({
             </defs>
             <rect
               {...onScreen}
-              fill="var(--color-deep)"
+              fill="#12110f" // dark in both themes: fog should read as darkness, never a light wash
               opacity={isDm ? 0.55 : 1}
               mask="url(#fog-mask)"
             />
