@@ -61,6 +61,8 @@ import { bounds, drawPath, thin, type DrawKind } from "./draw";
 
 const CELL = 70; // px per grid square at zoom 1
 const FOG_SPAN = 1000 * CELL; // fog reaches this far each way, past any map image
+// Closed SVG path through flat [x0, y0, x1, y1, ...] points.
+const outline = (p: number[]) => `M${p.join(" ")}Z`;
 
 type Campaign = NonNullable<ReturnType<typeof useCampaign>>;
 const useCampaign = (campaignId: Id<"campaigns">) =>
@@ -607,11 +609,11 @@ function Board({
     if (list)
       store.setQuery(api.fog.list, { campaignId }, [
         ...list,
-        { ...args, _id: crypto.randomUUID() as Id<"fog">, _creationTime: 0 },
+        { ...args, x: 0, y: 0, w: 0, h: 0, _id: crypto.randomUUID() as Id<"fog">, _creationTime: 0 },
       ]);
   });
-  // Fog rect being dragged, in grid cells.
-  const [fogBox, setFogBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
+  // Fog outline being drawn, in board pixels.
+  const [fogLine, setFogLine] = useState<number[] | null>(null);
   const addDrawing = useMutation(api.drawings.add);
   const removeDrawing = useMutation(api.drawings.remove);
   const setDrawingsHidden = useMutation(api.drawings.setHidden);
@@ -856,29 +858,23 @@ function Board({
     el.addEventListener("pointerup", end);
   };
 
-  // Fog brush: drag a box, snapped outward to whole squares.
+  // Fog lasso: draw an outline freehand; the closed shape is revealed or hidden.
   const fogStart = (e: React.PointerEvent) => {
     const a = toBoard(e.clientX, e.clientY);
-    const cells = (b: { x: number; y: number }) => {
-      const x = Math.floor(Math.min(a.x, b.x) / CELL);
-      const y = Math.floor(Math.min(a.y, b.y) / CELL);
-      return {
-        x,
-        y,
-        w: Math.ceil(Math.max(a.x, b.x) / CELL) - x || 1,
-        h: Math.ceil(Math.max(a.y, b.y) / CELL) - y || 1,
-      };
-    };
-    let box = cells(a);
-    setFogBox(box);
+    let pts = [a.x, a.y];
+    setFogLine(pts);
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
-    const move = (m: PointerEvent) => setFogBox((box = cells(toBoard(m.clientX, m.clientY))));
+    const move = (m: PointerEvent) => {
+      const b = toBoard(m.clientX, m.clientY);
+      setFogLine((pts = [...pts, b.x, b.y]));
+    };
     const end = () => {
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", end);
-      setFogBox(null);
-      void paintFog({ campaignId, reveal: settings.fogReveal, ...box });
+      setFogLine(null);
+      const points = thin(pts, 4 / view.s).slice(0, 4000);
+      if (points.length >= 6) void paintFog({ campaignId, reveal: settings.fogReveal, points });
     };
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", end);
@@ -1523,16 +1519,21 @@ function Board({
             <defs>
               <mask id="fog-mask" maskUnits="userSpaceOnUse" x={-FOG_SPAN} y={-FOG_SPAN} width={FOG_SPAN * 2} height={FOG_SPAN * 2}>
                 <rect x={-FOG_SPAN} y={-FOG_SPAN} width={FOG_SPAN * 2} height={FOG_SPAN * 2} fill="white" />
-                {[...fog, ...(fogBox ? [{ _id: "live", reveal: settings.fogReveal, ...fogBox }] : [])].map((f) => (
-                  <rect
-                    key={f._id}
-                    x={f.x * CELL}
-                    y={f.y * CELL}
-                    width={f.w * CELL}
-                    height={f.h * CELL}
-                    fill={f.reveal ? "black" : "white"}
-                  />
-                ))}
+                {fog.map((f) =>
+                  f.points ? (
+                    <path key={f._id} d={outline(f.points)} fill={f.reveal ? "black" : "white"} />
+                  ) : (
+                    <rect
+                      key={f._id}
+                      x={f.x * CELL}
+                      y={f.y * CELL}
+                      width={f.w * CELL}
+                      height={f.h * CELL}
+                      fill={f.reveal ? "black" : "white"}
+                    />
+                  ),
+                )}
+                {fogLine && <path d={outline(fogLine)} fill={settings.fogReveal ? "black" : "white"} />}
               </mask>
             </defs>
             <rect
@@ -1546,11 +1547,16 @@ function Board({
             />
           </svg>
         )}
-        {fogBox && (
-          <div
-            className={`pointer-events-none absolute z-[19] rounded-[4px] border-2 border-dashed ${settings.fogReveal ? "border-accent" : "border-fg3"}`}
-            style={{ left: fogBox.x * CELL, top: fogBox.y * CELL, width: fogBox.w * CELL, height: fogBox.h * CELL }}
-          />
+        {fogLine && (
+          <svg className="pointer-events-none absolute inset-0 z-[19] size-full overflow-visible" aria-hidden>
+            <path
+              d={outline(fogLine)}
+              fill="none"
+              stroke={settings.fogReveal ? "var(--color-accent)" : "var(--color-fg3)"}
+              strokeWidth={2 / view.s}
+              strokeDasharray={`${6 / view.s} ${4 / view.s}`}
+            />
+          </svg>
         )}
         {tokens?.map((t) => {
           const d = drag?.ids.includes(t._id) ? drag : null;

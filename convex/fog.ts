@@ -24,21 +24,25 @@ export const setEnabled = mutation({
   },
 });
 
-// DM reveals or re-fogs a rectangle of grid cells.
+// DM reveals or re-fogs a freehand shape (closed outline in board pixels).
 export const paint = mutation({
   args: {
     campaignId: v.id("campaigns"),
     reveal: v.boolean(),
-    x: v.number(),
-    y: v.number(),
-    w: v.number(),
-    h: v.number(),
+    points: v.array(v.number()),
   },
-  handler: async (ctx, { campaignId, reveal, x, y, w, h }) => {
+  handler: async (ctx, { campaignId, reveal, points }) => {
     const me = await requireMember(ctx, campaignId, "dm");
-    const r = [x, y, w, h].map(Math.round);
-    if (!r.every((n) => Number.isFinite(n) && Math.abs(n) <= 1000) || r[2] < 1 || r[3] < 1)
-      throw new ConvexError("Drag a bigger area");
+    if (
+      points.length < 6 ||
+      points.length % 2 ||
+      points.length > 4000 ||
+      !points.every(Number.isFinite)
+    )
+      throw new ConvexError("Draw a bigger area");
+    const xs = points.filter((_, i) => i % 2 === 0);
+    const ys = points.filter((_, i) => i % 2 === 1);
+    const cell = (n: number) => Math.floor(n / 70); // bounding box in grid squares, for reference only
     const count = (
       await ctx.db
         .query("fog")
@@ -46,8 +50,20 @@ export const paint = mutation({
         .take(MAX_FOG)
     ).length;
     if (count >= MAX_FOG)
-      throw new ConvexError("Too many fog edits. Use Cover all or Reveal all to start fresh");
-    const id = await ctx.db.insert("fog", { campaignId, reveal, x: r[0], y: r[1], w: r[2], h: r[3] });
+      throw new ConvexError(
+        "Too many fog edits. Use Cover all or Reveal all to start fresh",
+      );
+    const x = cell(Math.min(...xs));
+    const y = cell(Math.min(...ys));
+    const id = await ctx.db.insert("fog", {
+      campaignId,
+      reveal,
+      points: points.map((n) => Math.round(n)),
+      x,
+      y,
+      w: cell(Math.max(...xs)) - x + 1,
+      h: cell(Math.max(...ys)) - y + 1,
+    });
     const rec = recorder(ctx);
     rec.created("fog", id);
     await rec.commit(campaignId, me);
@@ -70,7 +86,17 @@ export const reset = mutation({
     }
     // Fog spans ±1000 squares (map images can sit past the board edge); this clears all of it.
     if (reveal)
-      rec.created("fog", await ctx.db.insert("fog", { campaignId, reveal: true, x: -1000, y: -1000, w: 2000, h: 2000 }));
+      rec.created(
+        "fog",
+        await ctx.db.insert("fog", {
+          campaignId,
+          reveal: true,
+          x: -1000,
+          y: -1000,
+          w: 2000,
+          h: 2000,
+        }),
+      );
     await rec.commit(campaignId, me);
   },
 });

@@ -44,7 +44,7 @@ export function FogPanel({ campaignId, on }: { campaignId: Id<"campaigns">; on: 
           </button>
         ))}
       </div>
-      <p className="-mt-2 text-[12px] text-fg3">Drag on the map to {s.fogReveal ? "reveal" : "hide"} squares.</p>
+      <p className="-mt-2 text-[12px] text-fg3">Draw around an area to {s.fogReveal ? "reveal" : "hide"} it.</p>
       <div className="flex gap-2">
         <Button size="sm" onClick={() => confirm("Fog the whole map again?") && void reset({ campaignId, reveal: false })}>
           Cover all
