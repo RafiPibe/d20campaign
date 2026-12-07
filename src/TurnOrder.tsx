@@ -143,7 +143,7 @@ export function TurnOrder({
               return (
                 <li
                   key={r._id}
-                  className={`group flex h-11 items-center gap-2 rounded-[8px] pr-1 pl-1.5 ${now ? "bg-raised" : ""}`}
+                  className={`group flex h-11 items-center gap-2 rounded-[8px] pr-1 pl-1.5 transition-opacity ${now ? "bg-raised" : "opacity-45 grayscale-[60%] hover:opacity-100 hover:grayscale-0 focus-within:opacity-100 focus-within:grayscale-0"}`}
                 >
                   <button
                     type="button"
