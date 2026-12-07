@@ -1,14 +1,28 @@
-import { useQuery } from "convex/react";
-import { ChevronDown } from "lucide-react";
+import { useMutation, useQuery } from "convex/react";
+import { ChevronDown, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
-import { EFFECT_KINDS, ELEMENTS, modeOf } from "../convex/effectTypes";
+import {
+  canLinger,
+  EFFECT_KINDS,
+  ELEMENTS,
+  modeOf,
+} from "../convex/effectTypes";
 import { active, attach, castHere, play } from "./fx";
 import { setSettings, useSettings } from "./settings";
+import { Toggle } from "./SettingsPanel";
 
 /** Effects tool window: what kind of effect, and what it's made of. */
-export function EffectsPanel() {
+export function EffectsPanel({
+  stageId,
+  meId,
+  isDm,
+}: {
+  stageId?: Id<"stages">;
+  meId: Id<"users">;
+  isDm: boolean;
+}) {
   const s = useSettings();
   return (
     <div className="flex flex-col gap-4">
@@ -51,7 +65,77 @@ export function EffectsPanel() {
           }[modeOf(s.fxKind)]
         }
       </p>
+      {canLinger(s.fxKind) && (
+        <Toggle
+          k="fxLinger"
+          label="Linger"
+          hint="Stays on the map after you let go, until it's removed"
+        />
+      )}
+      {stageId && <Lingering stageId={stageId} meId={meId} isDm={isDm} />}
     </div>
+  );
+}
+
+const label = (kind: string) =>
+  EFFECT_KINDS.find((k) => k.id === kind)?.label ?? kind;
+
+/** Lingering effects on this scene that I can take off: my own, or all of them for the DM. */
+function Lingering({
+  stageId,
+  meId,
+  isDm,
+}: {
+  stageId: Id<"stages">;
+  meId: Id<"users">;
+  isDm: boolean;
+}) {
+  const rows = useQuery(api.effects.recent, { stageId });
+  const remove = useMutation(api.effects.remove);
+  const mine = (rows ?? []).filter(
+    (r) => r.linger && (isDm || r.userId === meId),
+  );
+  if (!mine.length) return null;
+  return (
+    <section className="flex flex-col gap-1 border-t border-line pt-3">
+      <h3 className="px-1 text-[12px] text-fg3">Lingering on this scene</h3>
+      <ul className="flex max-h-48 flex-col gap-0.5 overflow-y-auto">
+        {mine.map((r) => {
+          const el = ELEMENTS.find((e) => e.id === r.element) ?? ELEMENTS[0];
+          return (
+            <li
+              key={r._id}
+              className="flex h-8 items-center gap-2 rounded-[8px] pr-1 pl-2 text-[13px] text-fg2 hover:bg-raised"
+            >
+              <span
+                className="size-2.5 shrink-0 rounded-full border border-black/30"
+                style={{ background: el.dark ? el.core : el.mid }}
+              />
+              <span className="min-w-0 flex-1 truncate">
+                {el.label} {label(r.kind).toLowerCase()}
+              </span>
+              <button
+                type="button"
+                aria-label={`Remove ${el.label} ${label(r.kind)}`}
+                onClick={() => void remove({ effectId: r._id })}
+                className="grid size-6 place-items-center rounded-[6px] text-fg3 transition-colors hover:text-fg"
+              >
+                <X size={14} strokeWidth={1.5} />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {mine.length > 1 && (
+        <button
+          type="button"
+          onClick={() => mine.forEach((r) => void remove({ effectId: r._id }))}
+          className="self-end rounded-[6px] px-2 py-1 text-[12px] text-fg3 transition-colors hover:text-fg"
+        >
+          Remove all
+        </button>
+      )}
+    </section>
   );
 }
 
@@ -143,21 +227,26 @@ export function EffectsLayer({
   useEffect(() => {
     if (!rows) return;
     if (!seen.current) {
-      seen.current = new Set(rows.map((r) => r._id));
-      return;
+      // Passing effects already here on load never replay; lingering ones are still on the map.
+      seen.current = new Set(rows.filter((r) => !r.linger).map((r) => r._id));
     }
+    const live = new Set(rows.map((r) => r._id as string));
+    for (const fx of active)
+      if (fx.linger && fx.rowId && !live.has(fx.rowId)) fx.ended = true; // removed
     for (const r of rows) {
       if (!seen.current.has(r._id)) {
         seen.current.add(r._id);
         // Echo of my own cast: already playing. Everything else plays, even a hold that has
         // already ended (a quick tap), so it still flashes briefly; the loop below ends it.
         if (!(r.nonce && castHere.has(r.nonce)))
-          play(r.kind, r.element, r.points, r._id);
+          play(r.kind, r.element, r.points, r._id, r.linger);
       }
       for (const fx of active)
         if (fx.rowId === r._id) {
           if (r.ended) fx.ended = true;
-          else if (fx.pts.length === 2) fx.goal = r.points;
+          // Someone else's: glide after their cursor. Mine already follows my own.
+          else if (fx.pts.length === 2 && !(r.nonce && castHere.has(r.nonce)))
+            fx.goal = r.points;
         }
     }
   }, [rows, meId]);

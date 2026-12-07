@@ -63,7 +63,7 @@ import { TextEntry, TextPanel, TextShape } from "./TextTool";
 import { TurnOrder } from "./TurnOrder";
 import { EffectsLayer, EffectsPanel } from "./Effects";
 import { castHere, play as playFx, setAim } from "./fx";
-import { ELEMENTS, isHold, modeOf } from "../convex/effectTypes";
+import { canLinger, ELEMENTS, isHold, modeOf } from "../convex/effectTypes";
 import { StageBrowser, type BrowserTab } from "./Stages";
 import { FogEditor, FogPanel } from "./FogTool";
 import { BoardMenu, PingRings, usePings, type MenuSpot } from "./BoardMenu";
@@ -518,7 +518,11 @@ export function Table({
         )}
         {panel === "fx" && (
           <Popover onClose={() => setPanel(null)} className="w-80">
-            <EffectsPanel />
+            <EffectsPanel
+              stageId={stageId}
+              meId={campaign.me.userId}
+              isDm={isDm}
+            />
           </Popover>
         )}
         {panel === "text" && (
@@ -1351,6 +1355,7 @@ function Board({
   const fxStart = (e: React.PointerEvent) => {
     const kind = settings.fxKind;
     const element = settings.fxElement;
+    const linger = settings.fxLinger && canLinger(kind);
     const el = ELEMENTS.find((x) => x.id === element) ?? ELEMENTS[0];
     const a = toBoard(e.clientX, e.clientY);
     const target = e.currentTarget as HTMLElement;
@@ -1360,7 +1365,7 @@ function Board({
     const cast = (points: number[]) => {
       const nonce = crypto.randomUUID();
       castHere.add(nonce);
-      const sent = castFx({ stageId, kind, element, points, nonce });
+      const sent = castFx({ stageId, kind, element, points, nonce, linger });
       sent.catch((err) => console.warn("Effect not sent to the table", err));
       return sent;
     };
@@ -1369,8 +1374,13 @@ function Board({
       void cast([a.x, a.y]).catch(() => {});
       return;
     }
-    const fx = isHold(kind) ? playFx(kind, element, [a.x, a.y]) : null;
+    const fx = isHold(kind)
+      ? playFx(kind, element, [a.x, a.y], undefined, linger)
+      : null;
     const id = fx ? cast([a.x, a.y]) : null;
+    // A lingering effect is removed by its row, so it needs to know which row is its own.
+    if (fx && linger)
+      void id!.then((rowId) => (fx.rowId = rowId)).catch(() => {});
     if (!fx) setAim({ from: [a.x, a.y], to: [a.x, a.y], el });
     let sent = 0;
     const move = (m: PointerEvent) => {
@@ -1387,11 +1397,13 @@ function Board({
       target.removeEventListener("pointermove", move);
       target.removeEventListener("pointerup", up);
       if (fx) {
-        fx.ended = true;
-        // Last position first, so others stop where I let go.
+        // Last position first, so others stop where I let go. A lingering one stays put there.
+        if (!linger) fx.ended = true;
         void id!
           .then((effectId) =>
-            moveFx({ effectId, ...b }).then(() => endFx({ effectId })),
+            moveFx({ effectId, ...b }).then(
+              () => linger || endFx({ effectId }),
+            ),
           )
           .catch(() => {});
         return;

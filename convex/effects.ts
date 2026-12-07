@@ -1,20 +1,31 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { requireMember, requireStage, stageAccess } from "./access";
-import { EFFECT_KINDS, ELEMENTS, modeOf } from "./effectTypes";
+import { canLinger, EFFECT_KINDS, ELEMENTS, modeOf } from "./effectTypes";
 
 const KEEP = 20;
+const MAX_LINGER = 50; // per scene
 
 export const recent = query({
   args: { stageId: v.id("stages") },
   handler: async (ctx, { stageId }) => {
     const a = await stageAccess(ctx, stageId);
     if (!a?.open) return [];
-    return await ctx.db
+    // The latest passing effects, plus every lingering one however old.
+    const passing = await ctx.db
       .query("effects")
-      .withIndex("by_stageId", (q) => q.eq("stageId", stageId))
+      .withIndex("by_stageId_and_linger", (q) =>
+        q.eq("stageId", stageId).eq("linger", undefined),
+      )
       .order("desc")
       .take(KEEP);
+    const lingering = await ctx.db
+      .query("effects")
+      .withIndex("by_stageId_and_linger", (q) =>
+        q.eq("stageId", stageId).eq("linger", true),
+      )
+      .take(MAX_LINGER);
+    return [...passing, ...lingering];
   },
 });
 
@@ -26,8 +37,9 @@ export const cast = mutation({
     element: v.string(),
     points: v.array(v.number()),
     nonce: v.optional(v.string()),
+    linger: v.optional(v.boolean()),
   },
-  handler: async (ctx, { stageId, kind, element, points, nonce }) => {
+  handler: async (ctx, { stageId, kind, element, points, nonce, linger }) => {
     const { stage, me } = await requireStage(ctx, stageId);
     if (!EFFECT_KINDS.some((k) => k.id === kind))
       throw new ConvexError("Unknown effect");
@@ -40,6 +52,19 @@ export const cast = mutation({
       throw new ConvexError("Bad spot");
     if (nonce !== undefined && nonce.length > 64)
       throw new ConvexError("Bad nonce");
+    if (linger) {
+      if (!canLinger(kind)) throw new ConvexError("That effect can't linger");
+      const stays = await ctx.db
+        .query("effects")
+        .withIndex("by_stageId_and_linger", (q) =>
+          q.eq("stageId", stageId).eq("linger", true),
+        )
+        .take(MAX_LINGER);
+      if (stays.length >= MAX_LINGER)
+        throw new ConvexError(
+          `Up to ${MAX_LINGER} lingering effects per scene. Remove some first`,
+        );
+    }
     const id = await ctx.db.insert("effects", {
       nonce,
       campaignId: stage.campaignId,
@@ -48,10 +73,14 @@ export const cast = mutation({
       kind,
       element,
       points: points.map(Math.round),
+      ...(linger ? { linger: true } : {}),
     });
+    // Lingering effects are never pruned; they stay until removed.
     const old = await ctx.db
       .query("effects")
-      .withIndex("by_stageId", (q) => q.eq("stageId", stageId))
+      .withIndex("by_stageId_and_linger", (q) =>
+        q.eq("stageId", stageId).eq("linger", undefined),
+      )
       .order("desc")
       .take(KEEP + 10);
     for (const e of old.slice(KEEP)) await ctx.db.delete("effects", e._id);
@@ -83,5 +112,18 @@ export const end = mutation({
     const me = await requireMember(ctx, e.campaignId);
     if (e.userId !== me.userId) throw new ConvexError("Not your effect");
     await ctx.db.patch("effects", effectId, { ended: true });
+  },
+});
+
+// Take a lingering effect off the map: whoever cast it, or the DM.
+export const remove = mutation({
+  args: { effectId: v.id("effects") },
+  handler: async (ctx, { effectId }) => {
+    const e = await ctx.db.get("effects", effectId);
+    if (!e) return;
+    const me = await requireMember(ctx, e.campaignId);
+    if (me.role !== "dm" && e.userId !== me.userId)
+      throw new ConvexError("Only the DM or whoever cast it can remove that");
+    await ctx.db.delete("effects", effectId);
   },
 });

@@ -117,3 +117,5 @@ export type Element = (typeof ELEMENTS)[number]["id"];
 export const modeOf = (kind: string) =>
   EFFECT_KINDS.find((k) => k.id === kind)?.mode ?? "aim";
 export const isHold = (kind: string) => modeOf(kind) === "hold";
+// Held effects that can stay on the map after the mouse is let go. Burst goes off on release.
+export const canLinger = (kind: string) => isHold(kind) && kind !== "burst";

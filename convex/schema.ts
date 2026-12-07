@@ -229,9 +229,11 @@ export default defineSchema({
     points: v.array(v.number()), // board px: [x, y] for held effects, [x0, y0, x1, y1] for aimed ones
     ended: v.optional(v.boolean()), // held effects: set when the mouse is let go
     nonce: v.optional(v.string()), // made by the casting window, so only that window skips its echo
+    linger: v.optional(v.boolean()), // held effect that stays after release until someone removes it
   })
     .index("by_campaignId", ["campaignId"])
-    .index("by_stageId", ["stageId"]),
+    .index("by_stageId", ["stageId"])
+    .index("by_stageId_and_linger", ["stageId", "linger"]),
   messages: defineTable({
     campaignId: v.id("campaigns"),
     userId: v.id("users"),

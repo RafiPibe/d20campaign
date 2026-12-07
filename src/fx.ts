@@ -32,6 +32,7 @@ export type Fx = {
   endAge?: number; // held effects: age when let go
   shots?: { at: number; tx: number; ty: number; done?: boolean }[]; // splatter's two globs
   goal?: number[]; // someone else's held effect: where their cursor last was; we glide there
+  linger?: boolean; // stays after release until its row is removed
 };
 
 export const CELL = 70; // keep in step with Table.tsx
@@ -91,6 +92,7 @@ export function play(
   element: string,
   pts: number[],
   rowId?: string,
+  linger?: boolean,
 ) {
   const el = ELEMENTS.find((e) => e.id === element) ?? ELEMENTS[0];
   const fx: Fx = {
@@ -100,6 +102,7 @@ export function play(
     age: 0,
     ended: false,
     rowId,
+    linger,
     parts: [],
     carry: 0,
   };
@@ -129,7 +132,7 @@ function step(fx: Fx, dt: number, density: number) {
   const dy = y1 - y0;
   const dist = Math.max(CELL, Math.hypot(dx, dy));
   const dir = Math.atan2(dy, dx);
-  if (fx.age > HOLD_MAX) fx.ended = true;
+  if (fx.age > HOLD_MAX && !fx.linger) fx.ended = true;
   const rate = (r: number) => r * dt * density;
   if (fx.ended) fx.endAge ??= fx.age;
   // Radial blast: rocket, bomb, burst.

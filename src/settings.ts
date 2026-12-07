@@ -29,6 +29,7 @@ export type Settings = {
   hudScale: number; // 0.5..1.5
   fxKind: string; // effects tool: id from EFFECT_KINDS
   fxElement: string; // id from ELEMENTS
+  fxLinger: boolean; // held effects stay on the map after letting go
   settingsOpen: string[]; // which settings sections are expanded
   turnMin: boolean; // turn order window folded to its header
   turnPos: { x: number; y: number } | null; // turn order window, px from the map's top-left; null = top right
@@ -85,6 +86,7 @@ const DEFAULTS: Settings = {
   hudScale: 1,
   fxKind: "breath",
   fxElement: "fire",
+  fxLinger: false,
   settingsOpen: ["display"],
   turnMin: false,
   turnPos: null,
