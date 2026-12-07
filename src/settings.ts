@@ -18,6 +18,7 @@ export type Settings = {
   coneAngle: number;
   coneEnd: "flat" | "rounded";
   hudScale: number; // 0.5..1.5
+  turnMin: boolean; // turn order window folded to its header
   turnPos: { x: number; y: number } | null; // turn order window, px from the map's top-left; null = top right
   drawKind: "free" | "line" | "rect" | "ellipse";
   drawColor: string;
@@ -50,6 +51,7 @@ const DEFAULTS: Settings = {
   coneAngle: 60,
   coneEnd: "flat",
   hudScale: 1,
+  turnMin: false,
   turnPos: null,
   drawKind: "free",
   drawColor: "#e5484d",

@@ -149,6 +149,10 @@ export function Table({
   const [panel, setPanel] = useState<
     "dice" | "measure" | "draw" | "text" | "fog" | null
   >(null);
+  // Token picked in the turn order: the board rings it (and brings it into view).
+  const [find, setFind] = useState<{ id: Id<"tokens">; at: number } | null>(
+    null,
+  );
   const [view, setView] = useSaved(
     `d20campaign.view.${campaignId}`,
     { x: 48, y: 48, s: 0.8 },
@@ -441,6 +445,7 @@ export function Table({
               tool={tool}
               layer={layer}
               onSwitchToTokens={() => setLayer("tokens")}
+              find={find}
               onReady={() => setReadyStage(shown._id)}
             />
           </div>
@@ -485,7 +490,11 @@ export function Table({
             <DiceRoller campaignId={campaignId} />
           </Popover>
         )}
-        <TurnOrder campaignId={campaignId} isDm={isDm} />
+        <TurnOrder
+          campaignId={campaignId}
+          isDm={isDm}
+          onFind={(id) => setFind({ id, at: Date.now() })}
+        />
         <div className="hud absolute top-3 right-3 flex flex-col overflow-hidden rounded-[10px] border border-line bg-card/90 backdrop-blur-sm">
           <ZoomButton
             label="Zoom in"
@@ -686,6 +695,7 @@ function Board({
   layer,
   onSwitchToTokens,
   onReady,
+  find,
 }: {
   campaignId: Id<"campaigns">;
   stage: Stage;
@@ -698,10 +708,28 @@ function Board({
   layer: Layer;
   onSwitchToTokens?: () => void;
   onReady: () => void;
+  find: { id: Id<"tokens">; at: number } | null;
 }) {
   const stageId = stage._id;
   const tokens = useQuery(api.tokens.list, { stageId });
   const images = useQuery(api.images.list, { stageId });
+  // A token picked in the turn order that's off screen: centre the map on it.
+  const found = find && tokens?.find((t) => t._id === find.id);
+  useEffect(() => {
+    if (!found) return;
+    const r = ref.current!.getBoundingClientRect();
+    const half = ((found.size ?? 1) * CELL) / 2;
+    const cx = (found.x * CELL + half) * view.s + view.x;
+    const cy = (found.y * CELL + half) * view.s + view.y;
+    if (cx > 0 && cy > 0 && cx < r.width && cy < r.height) return;
+    setView((v) => ({
+      ...v,
+      x: r.width / 2 - (found.x * CELL + half) * v.s,
+      y: r.height / 2 - (found.y * CELL + half) * v.s,
+    }));
+    // Only when a new pick arrives, not on every pan.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [find?.at, !!found]);
   // Tell the stage veil once the board's data is in and its map pictures are decoded,
   // so the fade reveals a finished map. Gives up waiting after 5 s.
   const announced = useRef(false);
@@ -2083,6 +2111,22 @@ function Board({
                 className="size-full"
               />
               <MarkerBadges markers={t.markers ?? []} px={px} />
+              {find?.id === t._id && (
+                // Picked in the turn order: rings out from the token a few times.
+                <span
+                  key={find.at}
+                  aria-hidden
+                  className="pointer-events-none absolute top-1/2 left-1/2 rounded-full opacity-0"
+                  style={{
+                    width: px * 2.2,
+                    height: px * 2.2,
+                    translate: "-50% -50%",
+                    border: `${5 / view.s}px solid #efe9de`,
+                    boxShadow: `0 0 0 ${2 / view.s}px rgb(0 0 0 / 0.45), inset 0 0 0 ${2 / view.s}px rgb(0 0 0 / 0.45)`,
+                    animation: "ping-ring 1.2s var(--ease-out) 3 both",
+                  }}
+                />
+              )}
               <span
                 className={`pointer-events-none absolute top-full mt-1 rounded-[6px] bg-deep/90 px-2 py-0.5 text-[16px] whitespace-nowrap transition-opacity ${isSel || d || t.showName ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
               >
