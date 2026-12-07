@@ -62,7 +62,7 @@ import { ColorPicker } from "./ColorPicker";
 import { TextEntry, TextPanel, TextShape } from "./TextTool";
 import { TurnOrder } from "./TurnOrder";
 import { EffectsLayer, EffectsPanel } from "./Effects";
-import { play as playFx, setAim } from "./fx";
+import { castHere, play as playFx, setAim } from "./fx";
 import { ELEMENTS, isHold, modeOf } from "../convex/effectTypes";
 import { StageBrowser, type BrowserTab } from "./Stages";
 import { FogEditor, FogPanel } from "./FogTool";
@@ -1356,17 +1356,21 @@ function Board({
     const target = e.currentTarget as HTMLElement;
     target.setPointerCapture(e.pointerId);
     let b = a;
+    // Send to everyone; my own window already plays it, so it skips the echo by nonce.
+    const cast = (points: number[]) => {
+      const nonce = crypto.randomUUID();
+      castHere.add(nonce);
+      const sent = castFx({ stageId, kind, element, points, nonce });
+      sent.catch((err) => console.warn("Effect not sent to the table", err));
+      return sent;
+    };
     if (modeOf(kind) === "click") {
       playFx(kind, element, [a.x, a.y]);
-      void castFx({ stageId, kind, element, points: [a.x, a.y] }).catch(
-        () => {},
-      );
+      void cast([a.x, a.y]).catch(() => {});
       return;
     }
     const fx = isHold(kind) ? playFx(kind, element, [a.x, a.y]) : null;
-    const id = fx
-      ? castFx({ stageId, kind, element, points: [a.x, a.y] })
-      : null;
+    const id = fx ? cast([a.x, a.y]) : null;
     if (!fx) setAim({ from: [a.x, a.y], to: [a.x, a.y], el });
     let sent = 0;
     const move = (m: PointerEvent) => {
@@ -1396,7 +1400,7 @@ function Board({
       if (Math.hypot(b.x - a.x, b.y - a.y) < CELL / 2) return; // a click without a drag aims at nothing
       const points = [a.x, a.y, b.x, b.y];
       playFx(kind, element, points);
-      void castFx({ stageId, kind, element, points }).catch(() => {});
+      void cast(points).catch(() => {});
     };
     target.addEventListener("pointermove", move);
     target.addEventListener("pointerup", up);

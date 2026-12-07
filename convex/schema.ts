@@ -228,6 +228,7 @@ export default defineSchema({
     element: v.string(), // id from ELEMENTS there
     points: v.array(v.number()), // board px: [x, y] for held effects, [x0, y0, x1, y1] for aimed ones
     ended: v.optional(v.boolean()), // held effects: set when the mouse is let go
+    nonce: v.optional(v.string()), // made by the casting window, so only that window skips its echo
   })
     .index("by_campaignId", ["campaignId"])
     .index("by_stageId", ["stageId"]),

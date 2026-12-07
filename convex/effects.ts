@@ -25,8 +25,9 @@ export const cast = mutation({
     kind: v.string(),
     element: v.string(),
     points: v.array(v.number()),
+    nonce: v.optional(v.string()),
   },
-  handler: async (ctx, { stageId, kind, element, points }) => {
+  handler: async (ctx, { stageId, kind, element, points, nonce }) => {
     const { stage, me } = await requireStage(ctx, stageId);
     if (!EFFECT_KINDS.some((k) => k.id === kind))
       throw new ConvexError("Unknown effect");
@@ -37,7 +38,10 @@ export const cast = mutation({
       !points.every(Number.isFinite)
     )
       throw new ConvexError("Bad spot");
+    if (nonce !== undefined && nonce.length > 64)
+      throw new ConvexError("Bad nonce");
     const id = await ctx.db.insert("effects", {
+      nonce,
       campaignId: stage.campaignId,
       stageId,
       userId: me.userId,

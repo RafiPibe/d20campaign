@@ -74,6 +74,8 @@ const shotTime = (x0: number, y0: number, x1: number, y1: number) =>
   Math.max(0.12, Math.hypot(x1 - x0, y1 - y0) / (CELL * 26));
 
 export const active: Fx[] = [];
+// Nonces of effects this window cast and already played; their echo from the server is skipped.
+export const castHere = new Set<string>();
 export let aim: {
   from: [number, number];
   to: [number, number];

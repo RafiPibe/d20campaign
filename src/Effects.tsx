@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { EFFECT_KINDS, ELEMENTS, modeOf } from "../convex/effectTypes";
-import { active, attach, play } from "./fx";
+import { active, attach, castHere, play } from "./fx";
 import { setSettings, useSettings } from "./settings";
 
 /** Effects tool window: what kind of effect, and what it's made of. */
@@ -149,7 +149,9 @@ export function EffectsLayer({
     for (const r of rows) {
       if (!seen.current.has(r._id)) {
         seen.current.add(r._id);
-        if (r.userId !== meId && !r.ended)
+        // Echo of my own cast: already playing. Everything else plays, even a hold that has
+        // already ended (a quick tap), so it still flashes briefly; the loop below ends it.
+        if (!(r.nonce && castHere.has(r.nonce)))
           play(r.kind, r.element, r.points, r._id);
       }
       for (const fx of active)
