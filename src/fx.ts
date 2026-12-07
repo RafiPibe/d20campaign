@@ -14,7 +14,9 @@ type Part = {
   s1: number;
   hue: number; // magic only: which rainbow sprite
   ring?: boolean; // drawn as an outline (bubbles)
-  flat?: boolean; // a splat on the ground: body colour, stays solid, then fades
+  flat?: boolean; // part of a liquid splat; s0 = diameter (or streak length), s1 = streak width
+  ang?: number; // splat streak: direction it was flung
+  grp?: number; // which splat it belongs to: each splat is drawn and faded as one puddle
 };
 export type Fx = {
   kind: string;
@@ -27,6 +29,7 @@ export type Fx = {
   carry: number; // fractional particles owed to the emitter
   boomed?: boolean; // rocket/splatter has landed, burst has gone off, a click effect has fired
   endAge?: number; // held effects: age when let go
+  shots?: { at: number; tx: number; ty: number; done?: boolean }[]; // splatter's two globs
   goal?: number[]; // someone else's held effect: where their cursor last was; we glide there
 };
 
@@ -64,6 +67,10 @@ function hsl(h: number) {
   };
   return `#${f(0)}${f(8)}${f(4)}`;
 }
+
+// Splatter globs are fast: 26 squares a second.
+const shotTime = (x0: number, y0: number, x1: number, y1: number) =>
+  Math.max(0.12, Math.hypot(x1 - x0, y1 - y0) / (CELL * 26));
 
 export const active: Fx[] = [];
 export let aim: {
@@ -137,35 +144,46 @@ function step(fx: Fx, dt: number, density: number) {
       };
     });
   // A splat on the ground: a blob with droplets flung round it. Splatter and pooling.
+  // A liquid splat: a solid puddle, droplets and streaks flung out from it. All parts share
+  // one life and one group, so the puddle fades as a whole. Splatter and pooling.
   const splat = (x: number, y: number, k: number) => {
-    emit(fx, 26 * density, () => {
+    const grp = Math.random();
+    const base = { vx: 0, vy: 0, life: 2.4, flat: true, grp };
+    emit(fx, 7, () => {
       const a = rand(0, Math.PI * 2);
-      const r = rand(0, 0.45) * CELL * k;
-      const sz = rand(0.35, 0.7) * CELL * k;
+      const r = rand(0, 0.3) * CELL * k;
+      const d = rand(0.56, 0.96) * CELL * k;
       return {
+        ...base,
         x: x + Math.cos(a) * r,
         y: y + Math.sin(a) * r,
-        vx: 0,
-        vy: 0,
-        life: rand(1.6, 2.2),
-        s0: sz,
-        s1: sz,
-        flat: true,
+        s0: d,
+        s1: d,
       };
     });
-    emit(fx, 18 * density, () => {
+    emit(fx, 7, () => {
       const a = rand(0, Math.PI * 2);
-      const r = rand(0.6, 1.3) * CELL * k;
-      const sz = rand(0.12, 0.28) * CELL * k;
+      const r = rand(0.35, 0.8) * CELL * k;
+      const len = rand(0.35, 0.65) * CELL * k;
       return {
+        ...base,
         x: x + Math.cos(a) * r,
         y: y + Math.sin(a) * r,
-        vx: 0,
-        vy: 0,
-        life: rand(1.4, 2),
-        s0: sz,
-        s1: sz,
-        flat: true,
+        s0: len,
+        s1: len * 0.28,
+        ang: a,
+      };
+    });
+    emit(fx, 12, () => {
+      const a = rand(0, Math.PI * 2);
+      const r = rand(0.7, 1.35) * CELL * k;
+      const d = rand(0.08, 0.2) * CELL * k;
+      return {
+        ...base,
+        x: x + Math.cos(a) * r,
+        y: y + Math.sin(a) * r,
+        s0: d,
+        s1: d,
       };
     });
   };
@@ -222,28 +240,26 @@ function step(fx: Fx, dt: number, density: number) {
     }
   }
   if (fx.kind === "splatter") {
-    const t = Math.min(1, fx.age / travel);
-    if (t < 1)
-      emit(fx, rate(90), () => ({
-        x: x0 + dx * t + rand(-0.15, 0.15) * CELL,
-        y: y0 + dy * t + rand(-0.15, 0.15) * CELL,
-        vx: 0,
-        vy: 0,
-        life: rand(0.2, 0.35),
-        s0: CELL * 0.3,
-        s1: CELL * 0.12,
-      }));
-    else if (!fx.boomed) {
-      fx.boomed = true;
-      // Two splats: where it hits, and a smaller one where it skids on to.
-      const side = rand(-0.4, 0.4) * CELL;
-      splat(x1, y1, 1);
-      splat(
-        x1 + Math.cos(dir) * CELL * 1.1 - Math.sin(dir) * side,
-        y1 + Math.sin(dir) * CELL * 1.1 + Math.cos(dir) * side,
-        0.6,
-      );
+    // Two quick globs: the second lands just past the first, a little to one side.
+    if (!fx.shots) {
+      const side = rand(-0.5, 0.5) * CELL;
+      fx.shots = [
+        { at: 0, tx: x1, ty: y1 },
+        {
+          at: 0.14,
+          tx: x1 + Math.cos(dir) * CELL * 0.7 - Math.sin(dir) * side,
+          ty: y1 + Math.sin(dir) * CELL * 0.7 + Math.cos(dir) * side,
+        },
+      ];
     }
+    fx.shots.forEach((sh, i) => {
+      if (sh.done || fx.age < sh.at) return;
+      if ((fx.age - sh.at) / shotTime(x0, y0, sh.tx, sh.ty) >= 1) {
+        sh.done = true;
+        splat(sh.tx, sh.ty, i ? 0.75 : 1);
+      }
+    });
+    fx.boomed = fx.shots.every((sh) => sh.done);
   }
   // One-spot effects fire once, on the first frame.
   if (
@@ -513,11 +529,34 @@ function draw(g: CanvasRenderingContext2D, fx: Fx, v: View) {
       CELL * (fx.kind === "bomb" ? 3 : 2),
       0.7 * (1 - fx.age / 0.3),
     );
-  if (fx.kind === "splatter" && !fx.boomed) {
-    const travel = Math.max(0.25, Math.hypot(x1 - x0, y1 - y0) / (CELL * 10));
-    const t = Math.min(1, fx.age / travel);
-    blob(el.mid, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, CELL * 0.6, 0.9);
-  }
+  if (fx.kind === "splatter")
+    for (const sh of fx.shots ?? []) {
+      const t = (fx.age - sh.at) / shotTime(x0, y0, sh.tx, sh.ty);
+      if (sh.done || t < 0) continue;
+      // A glob stretched along its flight, with a darker rim.
+      const [gx, gy] = S(x0 + (sh.tx - x0) * t, y0 + (sh.ty - y0) * t);
+      const ang = Math.atan2(sh.ty - y0, sh.tx - x0);
+      g.globalCompositeOperation = "source-over";
+      for (const [c, k] of [
+        [el.edge, 1.15],
+        [el.mid, 1],
+      ] as const) {
+        g.globalAlpha = 0.95;
+        g.fillStyle = el.id === "magic" ? RAINBOW[((fx.age * 10) | 0) % 12] : c;
+        g.beginPath();
+        g.ellipse(
+          gx,
+          gy,
+          CELL * 0.34 * k * v.s,
+          CELL * 0.17 * k * v.s,
+          ang,
+          0,
+          Math.PI * 2,
+        );
+        g.fill();
+      }
+      g.globalCompositeOperation = el.dark ? "source-over" : "lighter";
+    }
   if ((fx.kind === "rocket" || fx.kind === "missile") && !fx.boomed) {
     const travel = Math.max(0.25, Math.hypot(x1 - x0, y1 - y0) / (CELL * 14));
     const t = Math.min(1, fx.age / travel);
@@ -543,17 +582,7 @@ function draw(g: CanvasRenderingContext2D, fx: Fx, v: View) {
       g.stroke();
       continue;
     }
-    if (p.flat) {
-      // Splat: holds its colour, then fades over the last 40% of its life.
-      blob(
-        el.id === "magic" ? RAINBOW[p.hue] : el.mid,
-        p.x,
-        p.y,
-        p.s0,
-        (t < 0.6 ? 1 : (1 - t) / 0.4) * 0.9,
-      );
-      continue;
-    }
+    if (p.flat) continue; // drawn below, a puddle at a time
     const color =
       el.id === "magic"
         ? RAINBOW[(p.hue + ((p.age * 8) | 0)) % 12]
@@ -578,11 +607,83 @@ function draw(g: CanvasRenderingContext2D, fx: Fx, v: View) {
               : 0.5),
     );
   }
+  drawSplats(g, fx, v);
   if (fx.kind === "rocket" && fx.boomed && fx.parts.length) {
     // One bright flash where it lands.
     const since =
       fx.age - Math.max(0.25, Math.hypot(x1 - x0, y1 - y0) / (CELL * 14));
     blob(el.core, x1, y1, CELL * 3.2, 0.7 * (1 - since / 0.3));
+  }
+}
+
+// Splats are solid liquid: each puddle is drawn whole on a scratch canvas (rim, body, shine)
+// and laid on the map at one opacity, so overlapping drops merge instead of stacking.
+let scratch: HTMLCanvasElement | null = null;
+function drawSplats(g: CanvasRenderingContext2D, fx: Fx, v: View) {
+  const groups = new Map<number, Part[]>();
+  for (const p of fx.parts)
+    if (p.flat) groups.set(p.grp!, [...(groups.get(p.grp!) ?? []), p]);
+  if (!groups.size) return;
+  scratch ??= document.createElement("canvas");
+  if (scratch.width !== g.canvas.width || scratch.height !== g.canvas.height) {
+    scratch.width = g.canvas.width;
+    scratch.height = g.canvas.height;
+  }
+  const sg = scratch.getContext("2d")!;
+  const { el } = fx;
+  for (const parts of groups.values()) {
+    const { age, life, hue } = parts[0];
+    const t = age / life;
+    const grow = Math.min(1, age / 0.08) ** 0.5; // splashes out fast on impact
+    sg.setTransform(g.getTransform());
+    sg.clearRect(0, 0, scratch.width, scratch.height);
+    const body = el.id === "magic" ? RAINBOW[hue] : el.mid;
+    for (const [color, k] of [
+      [el.edge, 1.14],
+      [body, 1],
+    ] as const) {
+      sg.fillStyle = color;
+      for (const p of parts) {
+        const sx = p.x * v.s + v.x;
+        const sy = p.y * v.s + v.y;
+        sg.beginPath();
+        if (p.ang !== undefined)
+          sg.ellipse(
+            sx,
+            sy,
+            (p.s0 / 2) * k * grow * v.s,
+            (p.s1 / 2) * k * grow * v.s,
+            p.ang,
+            0,
+            Math.PI * 2,
+          );
+        else sg.arc(sx, sy, (p.s0 / 2) * k * grow * v.s, 0, Math.PI * 2);
+        sg.fill();
+      }
+    }
+    // A small wet shine on the biggest drop.
+    const big = parts.reduce(
+      (m, p) => (p.s0 > m.s0 && p.ang === undefined ? p : m),
+      parts[0],
+    );
+    sg.globalAlpha = 0.45;
+    sg.fillStyle = el.core;
+    sg.beginPath();
+    sg.arc(
+      (big.x - big.s0 * 0.18) * v.s + v.x,
+      (big.y - big.s0 * 0.18) * v.s + v.y,
+      big.s0 * 0.14 * grow * v.s,
+      0,
+      Math.PI * 2,
+    );
+    sg.fill();
+    sg.globalAlpha = 1;
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = "source-over";
+    g.globalAlpha = (t < 0.6 ? 1 : (1 - t) / 0.4) * 0.92;
+    g.drawImage(scratch, 0, 0);
+    g.restore();
   }
 }
 
