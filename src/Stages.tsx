@@ -1,10 +1,11 @@
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import {
   Bookmark,
   Folder,
   FolderInput,
   FolderPlus,
+  ImageUp,
   Map as MapIcon,
   Pencil,
   Plus,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
+import { compressImage } from "./compress";
 import { errorText } from "./errors";
 
 type StageInfo = {
@@ -29,17 +31,31 @@ type Player = {
   color: string;
   role: string;
 };
-const STAGE_DRAG = "application/x-d20-stage";
+export type BrowserTab = "stages" | "images";
+const DRAG = "application/x-d20-browser-item";
 
-// DM's stage browser, Roll20-pages style: folders on the left, stage cards with map thumbnails,
-// and the players' bookmark top right. Opening a stage only changes what the DM sees.
+// One item in the grid, whichever tab: a stage or a library picture.
+type Item = {
+  id: string;
+  name: string;
+  folder: string | null;
+  thumb: string | null;
+};
+
+// DM's browser, Roll20-pages style: folders on the left, cards with thumbnails, search.
+// "Stages" opens stages and moves the players' bookmark; "Map images" is the picture
+// library (upload, organise, click to place on the stage being viewed).
 export function StageBrowser({
   campaignId,
   stages,
   current,
   playerStageId,
   members,
+  tab,
+  size,
+  onTab,
   onPick,
+  onPlace,
   onClose,
 }: {
   campaignId: Id<"campaigns">;
@@ -47,17 +63,37 @@ export function StageBrowser({
   current: Id<"stages">;
   playerStageId: Id<"stages"> | null;
   members: Player[];
+  tab: BrowserTab;
+  size: { cols: number; rows: number };
+  onTab: (tab: BrowserTab) => void;
   onPick: (id: Id<"stages"> | null) => void;
+  onPlace: (
+    libraryId: Id<"library">,
+    w: number,
+    h: number,
+    n?: number,
+  ) => Promise<unknown>;
   onClose: () => void;
 }) {
-  const create = useMutation(api.stages.create);
-  const update = useMutation(api.stages.update);
-  const remove = useMutation(api.stages.remove);
+  const library = useQuery(api.library.list, { campaignId });
+  const createStage = useMutation(api.stages.create);
+  const updateStage = useMutation(api.stages.update);
+  const removeStage = useMutation(api.stages.remove);
   const movePlayers = useMutation(api.stages.setPlayerStage);
+  const setSize = useMutation(api.stages.setSize);
+  const getUrl = useMutation(api.images.generateUploadUrl);
+  const savePic = useMutation(api.library.add);
+  const updatePic = useMutation(api.library.update);
+  const removePic = useMutation(api.library.remove);
   const [folder, setFolder] = useState<string | null>(null); // null = All
+  const [extraFolders, setExtraFolders] = useState<string[]>([]); // made here, still empty
   const [query, setQuery] = useState("");
   const [dropOn, setDropOn] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [cols, setCols] = useState(size.cols);
+  const [rows, setRows] = useState(size.rows);
   const fail = (err: unknown) => alert(errorText(err));
+  const images = tab === "images";
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -65,46 +101,114 @@ export function StageBrowser({
     return () => removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  const items: Item[] = images
+    ? (library ?? []).map((p) => ({
+        id: p._id,
+        name: p.name,
+        folder: p.folder ?? null,
+        thumb: p.url,
+      }))
+    : stages.map((s) => ({
+        id: s._id,
+        name: s.name,
+        folder: s.folder,
+        thumb: s.thumb,
+      }));
   const folders = [
-    ...new Set(stages.map((s) => s.folder).filter((f): f is string => !!f)),
+    ...new Set([
+      ...items.map((i) => i.folder).filter((f): f is string => !!f),
+      ...extraFolders,
+    ]),
   ].sort();
-  const count = (f: string) => stages.filter((s) => s.folder === f).length;
+  const count = (f: string) => items.filter((i) => i.folder === f).length;
   const q = query.trim().toLowerCase();
-  // Search looks everywhere; "All" shows loose stages plus folder cards; a folder shows its stages.
-  const shown = q
-    ? stages.filter((s) => s.name.toLowerCase().includes(q))
-    : stages.filter((s) => s.folder === folder);
+  // Search looks everywhere; "All" shows loose items plus folder cards; a folder shows its items.
+  const shown = (
+    q
+      ? items.filter((i) => i.name.toLowerCase().includes(q))
+      : items.filter((i) => i.folder === folder)
+  ).sort((a, b) => a.name.localeCompare(b.name));
   const folderCards = !q && folder === null ? folders : [];
   const currentStage = stages.find((s) => s._id === current);
   const players = members.filter((m) => m.role !== "dm");
 
-  const open = (id: Id<"stages">) => {
-    onPick(id);
-    onClose();
+  const switchTab = (t: BrowserTab) => {
+    onTab(t);
+    setFolder(null);
+    setQuery("");
   };
-  // Drop a dragged stage card on a folder ("" = out of folders).
+  const moveTo = (id: string, to: string) =>
+    void (
+      images
+        ? updatePic({ libraryId: id as Id<"library">, folder: to })
+        : updateStage({ stageId: id as Id<"stages">, folder: to })
+    ).catch(fail);
   const dropProps = (target: string) => ({
     onDragOver: (e: React.DragEvent) => {
-      if (!e.dataTransfer.types.includes(STAGE_DRAG)) return;
+      if (!e.dataTransfer.types.includes(DRAG)) return;
       e.preventDefault();
       setDropOn(target);
     },
     onDragLeave: () => setDropOn(null),
     onDrop: (e: React.DragEvent) => {
       setDropOn(null);
-      const id = e.dataTransfer.getData(STAGE_DRAG) as Id<"stages">;
-      if (id) void update({ stageId: id, folder: target }).catch(fail);
+      const id = e.dataTransfer.getData(DRAG);
+      if (id) moveTo(id, target);
     },
   });
   const dropRing = (target: string) =>
     dropOn === target ? "ring-2 ring-accent" : "";
+
+  const upload = async (files: File[]) => {
+    for (const [n, file] of files.entries()) {
+      setStatus(`Compressing ${n + 1} of ${files.length}`);
+      const { blob, width, height } = await compressImage(file);
+      setStatus(`Uploading ${n + 1} of ${files.length}`);
+      const res = await fetch(await getUrl({ campaignId }), {
+        method: "POST",
+        headers: { "Content-Type": blob.type },
+        body: blob,
+      });
+      if (!res.ok) throw new Error("Upload failed");
+      const { storageId } = await res.json();
+      const name = file.name.replace(/\.[^.]+$/, "");
+      await savePic({
+        campaignId,
+        storageId,
+        name,
+        folder: folder ?? undefined,
+        w: width,
+        h: height,
+      });
+    }
+  };
+
+  const openItem = (it: Item) => {
+    if (images) {
+      const pic = library?.find((p) => p._id === it.id);
+      if (pic) void onPlace(pic._id, pic.w, pic.h).then(onClose, fail);
+    } else {
+      onPick(it.id as Id<"stages">);
+      onClose();
+    }
+  };
   const iconBtn =
     "grid size-7 place-items-center rounded-[6px] bg-deep/80 text-fg2 backdrop-blur-sm hover:text-fg";
+  const tabBtn = (t: BrowserTab, label: string) => (
+    <button
+      role="tab"
+      aria-selected={tab === t}
+      onClick={() => switchTab(t)}
+      className={`h-7 rounded-[6px] px-3 text-[13px] ${tab === t ? "bg-card text-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "text-fg3 hover:text-fg"}`}
+    >
+      {label}
+    </button>
+  );
 
   return (
     <div
       role="dialog"
-      aria-label="Stages"
+      aria-label="Stages and map images"
       className="hud absolute inset-x-3 top-3 z-40 flex max-h-[78%] flex-col overflow-hidden rounded-[14px] border border-line bg-card shadow-[0_12px_32px_rgba(0,0,0,0.5)] motion-safe:animate-[rise_200ms_var(--ease-out)]"
       onPointerDown={(e) => e.stopPropagation()}
     >
@@ -121,15 +225,56 @@ export function StageBrowser({
         <span className="min-w-0 truncate font-medium">
           {currentStage?.name}
         </span>
+        {/* This stage's play area, in squares. */}
+        <form
+          className="flex items-center gap-1 text-[12px] text-fg3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void setSize({ stageId: current, cols, rows }).catch(fail);
+          }}
+        >
+          <input
+            type="number"
+            min={5}
+            max={200}
+            value={cols}
+            aria-label="Width in squares"
+            onChange={(e) => setCols(Number(e.target.value))}
+            className="h-7 w-14 px-1.5 text-center text-[13px]"
+          />
+          ×
+          <input
+            type="number"
+            min={5}
+            max={200}
+            value={rows}
+            aria-label="Height in squares"
+            onChange={(e) => setRows(Number(e.target.value))}
+            className="h-7 w-14 px-1.5 text-center text-[13px]"
+          />
+          {(cols !== size.cols || rows !== size.rows) && (
+            <button
+              type="submit"
+              className="h-7 rounded-[6px] bg-raised px-2 text-[12px] text-fg hover:bg-line-strong"
+            >
+              Save size
+            </button>
+          )}
+        </form>
+        <div role="tablist" className="ml-2 flex rounded-[8px] bg-raised p-0.5">
+          {tabBtn("stages", "Stages")}
+          {tabBtn("images", "Map images")}
+        </div>
         <span className="flex-1" />
         <label
           className="flex h-9 items-center gap-2 rounded-[10px] border border-line bg-raised pr-1 pl-2.5 text-[13px]"
           title="The stage every player sees"
         >
           <Bookmark
+            key={playerStageId}
             size={15}
             strokeWidth={1.75}
-            className="text-accent"
+            className="text-accent motion-safe:animate-[bookmark-drop_450ms_var(--ease-out)]"
             fill="currentColor"
           />
           <span className="flex -space-x-1">
@@ -170,13 +315,19 @@ export function StageBrowser({
 
       <div className="flex items-center gap-2 px-4 py-3">
         <button
-          title="New folder (starts with one new stage)"
+          title={
+            images ? "New folder" : "New folder (starts with one new stage)"
+          }
           aria-label="New folder"
           className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-accent text-deep hover:opacity-90"
           onClick={() => {
-            const name = prompt("Folder name")?.trim();
-            if (name)
-              void create({ campaignId, name: "", folder: name })
+            const name = prompt("Folder name")?.trim().slice(0, 40);
+            if (!name) return;
+            if (images) {
+              setExtraFolders((f) => [...f, name]); // shows until you upload into it
+              setFolder(name);
+            } else
+              void createStage({ campaignId, name: "", folder: name })
                 .then(() => setFolder(name))
                 .catch(fail);
           }}
@@ -188,23 +339,50 @@ export function StageBrowser({
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search stages"
+            placeholder={images ? "Search map images" : "Search stages"}
             className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-[14px] outline-none"
           />
         </label>
-        <button
-          className="flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] bg-accent px-3 text-[14px] font-medium text-deep hover:opacity-90"
-          onClick={() =>
-            void create({
-              campaignId,
-              name: "",
-              folder: folder ?? undefined,
-            }).then(open, fail)
-          }
-        >
-          <Plus size={16} strokeWidth={2} />
-          Create stage
-        </button>
+        {images ? (
+          <label
+            className={`flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-[10px] bg-accent px-3 text-[14px] font-medium text-deep hover:opacity-90 ${status ? "pointer-events-none opacity-60" : ""}`}
+          >
+            <ImageUp size={16} strokeWidth={1.75} />
+            {status ?? (folder ? `Upload to ${folder}` : "Upload images")}
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              className="sr-only"
+              disabled={!!status}
+              onChange={(e) => {
+                const files = [...(e.target.files ?? [])];
+                e.target.value = "";
+                if (files.length)
+                  void upload(files)
+                    .catch(fail)
+                    .finally(() => setStatus(null));
+              }}
+            />
+          </label>
+        ) : (
+          <button
+            className="flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] bg-accent px-3 text-[14px] font-medium text-deep hover:opacity-90"
+            onClick={() =>
+              void createStage({
+                campaignId,
+                name: "",
+                folder: folder ?? undefined,
+              }).then((id) => {
+                onPick(id);
+                onClose();
+              }, fail)
+            }
+          >
+            <Plus size={16} strokeWidth={2} />
+            Create stage
+          </button>
+        )}
       </div>
 
       <div className="grid min-h-0 flex-1 grid-cols-[180px_1fr] border-t border-line">
@@ -240,7 +418,12 @@ export function StageBrowser({
 
         <main className="overflow-y-auto p-4">
           <p className="pb-3 text-[13px] text-fg2">
-            {q ? `Stages matching “${query.trim()}”` : (folder ?? "All stages")}
+            {q
+              ? `Matching “${query.trim()}”`
+              : (folder ??
+                (images
+                  ? "All map images. Click one to place it on this stage"
+                  : "All stages"))}
           </p>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))] gap-3">
             {folderCards.map((f) => (
@@ -265,28 +448,32 @@ export function StageBrowser({
                 <span className="truncate px-0.5 text-[13px]">{f}</span>
               </button>
             ))}
-            {shown.map((s) => {
-              const isCurrent = s._id === current;
-              const players = s._id === playerStageId;
+            {shown.map((it) => {
+              const isCurrent = !images && it.id === current;
+              const playersHere = !images && it.id === playerStageId;
               return (
                 <div
-                  key={s._id}
+                  key={it.id}
                   draggable
                   onDragStart={(e) => {
-                    e.dataTransfer.setData(STAGE_DRAG, s._id);
+                    e.dataTransfer.setData(DRAG, it.id);
                     e.dataTransfer.effectAllowed = "move";
                   }}
                   className={`group relative flex flex-col gap-1.5 rounded-[10px] border p-1.5 ${isCurrent ? "border-accent bg-raised" : "border-line hover:bg-raised"}`}
                 >
                   <button
-                    onClick={() => open(s._id)}
+                    onClick={() => openItem(it)}
                     className="flex flex-col gap-1.5 text-left"
-                    title={`Open ${s.name}`}
+                    title={
+                      images
+                        ? `Place ${it.name} on this stage`
+                        : `Open ${it.name}`
+                    }
                   >
                     <span className="grid aspect-[4/3] place-items-center overflow-hidden rounded-[6px] bg-deep">
-                      {s.thumb ? (
+                      {it.thumb ? (
                         <img
-                          src={s.thumb}
+                          src={it.thumb}
                           alt=""
                           draggable={false}
                           className="size-full object-cover"
@@ -300,13 +487,14 @@ export function StageBrowser({
                       )}
                     </span>
                     <span className="truncate px-0.5 text-[13px]">
-                      {s.name}
+                      {it.name}
                     </span>
                   </button>
-                  {players && (
+                  {playersHere && (
                     <span
+                      key={playerStageId}
                       title="Players are here"
-                      className="absolute top-0.5 left-2.5 text-accent drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)]"
+                      className="absolute top-0.5 left-2.5 text-accent drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)] motion-safe:animate-[bookmark-drop_450ms_var(--ease-out)]"
                     >
                       <Bookmark
                         size={18}
@@ -316,12 +504,14 @@ export function StageBrowser({
                     </span>
                   )}
                   <span className="absolute top-2.5 right-2.5 flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-                    {!players && (
+                    {!images && !playersHere && (
                       <button
                         title="Move players here"
                         className={iconBtn}
                         onClick={() =>
-                          void movePlayers({ stageId: s._id }).catch(fail)
+                          void movePlayers({
+                            stageId: it.id as Id<"stages">,
+                          }).catch(fail)
                         }
                       >
                         <Bookmark size={14} strokeWidth={1.75} />
@@ -331,9 +521,19 @@ export function StageBrowser({
                       title="Rename"
                       className={iconBtn}
                       onClick={() => {
-                        const name = prompt("Stage name", s.name);
-                        if (name?.trim())
-                          void update({ stageId: s._id, name }).catch(fail);
+                        const name = prompt("Name", it.name);
+                        if (!name?.trim()) return;
+                        void (
+                          images
+                            ? updatePic({
+                                libraryId: it.id as Id<"library">,
+                                name,
+                              })
+                            : updateStage({
+                                stageId: it.id as Id<"stages">,
+                                name,
+                              })
+                        ).catch(fail);
                       }}
                     >
                       <Pencil size={14} strokeWidth={1.5} />
@@ -344,25 +544,36 @@ export function StageBrowser({
                       onClick={() => {
                         const to = prompt(
                           "Folder (leave empty for none)",
-                          s.folder ?? "",
+                          it.folder ?? "",
                         );
-                        if (to !== null)
-                          void update({ stageId: s._id, folder: to }).catch(
-                            fail,
-                          );
+                        if (to !== null) moveTo(it.id, to);
                       }}
                     >
                       <FolderInput size={14} strokeWidth={1.5} />
                     </button>
-                    {!players && (
+                    {!playersHere && (
                       <button
-                        title="Delete stage and everything on it"
+                        title={
+                          images
+                            ? "Remove from library (copies already on stages stay)"
+                            : "Delete stage and everything on it"
+                        }
                         className={`${iconBtn} hover:text-neg`}
                         onClick={() => {
                           if (
-                            confirm(`Delete "${s.name}" and everything on it?`)
+                            !confirm(
+                              images
+                                ? `Remove "${it.name}" from the library?`
+                                : `Delete "${it.name}" and everything on it?`,
+                            )
                           )
-                            void remove({ stageId: s._id })
+                            return;
+                          if (images)
+                            void removePic({
+                              libraryId: it.id as Id<"library">,
+                            }).catch(fail);
+                          else
+                            void removeStage({ stageId: it.id as Id<"stages"> })
                               .then(() => isCurrent && onPick(null))
                               .catch(fail);
                         }}
@@ -377,7 +588,11 @@ export function StageBrowser({
           </div>
           {shown.length === 0 && folderCards.length === 0 && (
             <p className="text-[13px] text-fg3">
-              {q ? "No stages match" : "No stages here yet"}
+              {q
+                ? "Nothing matches"
+                : images
+                  ? "No map images here yet. Upload some"
+                  : "No stages here yet"}
             </p>
           )}
         </main>

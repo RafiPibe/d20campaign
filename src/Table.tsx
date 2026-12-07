@@ -29,8 +29,6 @@ import {
   CornerUpLeft,
   Magnet,
   CloudFog,
-  ChevronDown,
-  Folder as FolderIcon,
   FolderOpen,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
@@ -39,9 +37,8 @@ import { Chat } from "./Chat";
 import { DiceRoller } from "./DiceRoller";
 import { DiceTray } from "./Dice";
 import { useRollQueue } from "./rolls";
-import { Button, Field } from "./ui";
+import { Button } from "./ui";
 import { errorText } from "./errors";
-import { compressImage } from "./compress";
 import { CHARACTER_DRAG, Characters } from "./Characters";
 import { TokenDisc, type TokenFrame } from "./TokenFrame";
 import { SettingsPanel } from "./SettingsPanel";
@@ -58,7 +55,7 @@ import { cumulativeSquares, FT_PER_SQ } from "./measure";
 import { MeasureOverlay, MeasurePanel, type Measurement } from "./MeasureTool";
 import { snapPoint } from "./shapes";
 import { DrawPanel } from "./DrawTool";
-import { StageBrowser } from "./Stages";
+import { StageBrowser, type BrowserTab } from "./Stages";
 import { FogEditor, FogPanel } from "./FogTool";
 import { BoardMenu, PingRings, usePings, type MenuSpot } from "./BoardMenu";
 import { bounds, drawPath, thin, type DrawKind } from "./draw";
@@ -81,13 +78,14 @@ export function Table({
   const campaign = useCampaign(campaignId);
   // The DM can look at any stage; players always see the one the DM bookmarked for them.
   const [stagePick, setStagePick] = useState<Id<"stages"> | null>(null);
-  const [stagesOpen, setStagesOpen] = useState(false);
+  const [browser, setBrowser] = useState<BrowserTab | null>(null);
+  const addImage = useMutation(api.images.add);
   const stage = campaign && pickStage(campaign, stagePick);
   const stageId = stage?._id;
   const images = useQuery(api.images.list, stageId ? { stageId } : "skip");
   const rolls = useRollQueue(campaignId);
   const [panel, setPanel] = useState<
-    "dice" | "map" | "measure" | "draw" | "fog" | null
+    "dice" | "measure" | "draw" | "fog" | null
   >(null);
   const [view, setView] = useState({ x: 48, y: 48, s: 0.8 });
   const [side, setSide] = useState<"chat" | "characters" | "settings">("chat");
@@ -133,6 +131,25 @@ export function Table({
       if (tool === "draw") setTool("select");
       if (panel === "draw") setPanel(null);
     }
+  };
+  // Puts a library picture on a stage: big maps fill the board width from its top-left,
+  // small pieces land in the middle of what the DM is looking at.
+  const placePicture = (
+    on: Stage,
+    libraryId: Id<"library">,
+    pw: number,
+    ph: number,
+  ) => {
+    const { cols } = boardSize(on, images);
+    const r = mapArea.current!.getBoundingClientRect();
+    const cx = (r.width / 2 - view.x) / view.s;
+    const cy = (r.height / 2 - view.y) / view.s;
+    const w = Math.min(pw, cols * CELL);
+    const h = (w * ph) / pw;
+    const full = pw >= cols * CELL;
+    const x = full ? 0 : Math.max(0, Math.round((cx - w / 2) / CELL) * CELL);
+    const y = full ? 0 : Math.max(0, Math.round((cy - h / 2) / CELL) * CELL);
+    return addImage({ stageId: on._id, libraryId, x, y, w, h });
   };
   // Zoom and centre so the whole play area is in view.
   const fit = () => {
@@ -245,20 +262,11 @@ export function Table({
         </RailButton>
         {isDm && (
           <RailButton
-            label="Stages: browse, organise in folders, move the players"
-            active={stagesOpen}
-            onClick={() => setStagesOpen(!stagesOpen)}
+            label="Stages and map images: browse, organise in folders, upload, move the players"
+            active={browser !== null}
+            onClick={() => setBrowser(browser ? null : "stages")}
           >
             <FolderOpen size={18} strokeWidth={1.5} />
-          </RailButton>
-        )}
-        {isDm && (
-          <RailButton
-            label="Map images"
-            active={panel === "map"}
-            onClick={() => setPanel(panel === "map" ? null : "map")}
-          >
-            <ImageUp size={18} strokeWidth={1.5} />
           </RailButton>
         )}
         {isDm && (
@@ -311,37 +319,52 @@ export function Table({
 
       <div className="relative min-h-0" ref={mapArea}>
         {!stage && (
-          <p className="absolute inset-0 grid place-items-center text-fg3">Waiting for the DM to open a stage</p>
+          <p className="absolute inset-0 grid place-items-center text-fg3">
+            Waiting for the DM to open a stage
+          </p>
         )}
-        {isDm && stage && stagesOpen && (
+        {isDm && stage && browser && (
           <StageBrowser
+            key={`browser-${stage._id}`} // own key: the board wrapper below is keyed by the bare stage id
             campaignId={campaignId}
             stages={campaign.stages}
             current={stage._id}
             playerStageId={campaign.playerStageId}
             members={campaign.members}
+            tab={browser}
+            size={boardSize(stage, images)}
+            onTab={setBrowser}
             onPick={setStagePick}
-            onClose={() => setStagesOpen(false)}
+            onPlace={async (libraryId, pw, ph) => {
+              await placePicture(stage, libraryId, pw, ph);
+              switchLayer("map");
+            }}
+            onClose={() => setBrowser(null)}
           />
         )}
         {stage && (
-        <Board
-          key={stage._id}
-          campaignId={campaignId}
-          stage={stage}
-          campaign={campaign}
-          view={view}
-          setView={setView}
-          tool={tool}
-          layer={layer}
-          onSwitchToTokens={() => setLayer("tokens")}
-        />
+          // Keyed by stage: switching remounts the board, which fades in.
+          <div
+            key={stage._id}
+            className="absolute inset-0 motion-safe:animate-[fade-in_350ms_var(--ease-out)]"
+          >
+            <Board
+              campaignId={campaignId}
+              stage={stage}
+              campaign={campaign}
+              view={view}
+              setView={setView}
+              tool={tool}
+              layer={layer}
+              onSwitchToTokens={() => setLayer("tokens")}
+            />
+          </div>
         )}
         <DiceTray message={rolls.current} onDone={rolls.done} />
-        {isDm && images?.length === 0 && panel === null && (
+        {isDm && images?.length === 0 && panel === null && !browser && (
           <Button
             className="hud absolute top-3 left-3"
-            onClick={() => setPanel("map")}
+            onClick={() => setBrowser("images")}
           >
             <ImageUp size={16} strokeWidth={1.5} />
             Add map images
@@ -349,11 +372,7 @@ export function Table({
         )}
         {panel === "draw" && stage && (
           <Popover onClose={() => setPanel(null)}>
-            <DrawPanel
-              stageId={stage._id}
-              isDm={isDm}
-              onGm={layer === "gm"}
-            />
+            <DrawPanel stageId={stage._id} isDm={isDm} onGm={layer === "gm"} />
           </Popover>
         )}
         {panel === "fog" && stage && (
@@ -369,20 +388,6 @@ export function Table({
         {panel === "dice" && (
           <Popover onClose={() => setPanel(null)}>
             <DiceRoller campaignId={campaignId} />
-          </Popover>
-        )}
-        {panel === "map" && stage && (
-          <Popover onClose={() => setPanel(null)}>
-            <MapImages
-              campaignId={campaignId}
-              stageId={stage._id}
-              size={boardSize(stage, images)}
-              view={view}
-              onDone={() => {
-                setPanel(null);
-                switchLayer("map");
-              }}
-            />
           </Popover>
         )}
         <div className="hud absolute top-3 right-3 flex flex-col overflow-hidden rounded-[10px] border border-line bg-card/90 backdrop-blur-sm">
@@ -497,9 +502,17 @@ export function Table({
 
 type Stage = Campaign["stages"][number];
 
-function pickStage(campaign: Campaign, pick: Id<"stages"> | null): Stage | undefined {
-  const find = (id: Id<"stages"> | null) => campaign.stages.find((s) => s._id === id);
-  return (campaign.me.role === "dm" ? find(pick) : undefined) ?? find(campaign.playerStageId) ?? campaign.stages[0];
+function pickStage(
+  campaign: Campaign,
+  pick: Id<"stages"> | null,
+): Stage | undefined {
+  const find = (id: Id<"stages"> | null) =>
+    campaign.stages.find((s) => s._id === id);
+  return (
+    (campaign.me.role === "dm" ? find(pick) : undefined) ??
+    find(campaign.playerStageId) ??
+    campaign.stages[0]
+  );
 }
 
 // Board size in squares. Without an explicit height it grows to cover the lowest image.
@@ -665,26 +678,57 @@ function Board({
   const [measuring, setMeasuring] = useState<Measurement | null>(null);
   const drawings = useQuery(api.drawings.list, { stageId });
   const fog = useQuery(api.fog.list, { stageId });
-  const paintFog = useMutation(api.fog.paint).withOptimisticUpdate((store, args) => {
-    const list = store.getQuery(api.fog.list, { stageId });
-    if (list)
-      store.setQuery(api.fog.list, { stageId }, [
-        ...list,
-        { ...args, campaignId, x: 0, y: 0, w: 0, h: 0, _id: crypto.randomUUID() as Id<"fog">, _creationTime: 0 },
-      ]);
-  });
-  const updateFog = useMutation(api.fog.update).withOptimisticUpdate((store, { fogId, points }) => {
-    const list = store.getQuery(api.fog.list, { stageId });
-    if (list) store.setQuery(api.fog.list, { stageId }, list.map((f) => (f._id === fogId ? { ...f, points } : f)));
-  });
-  const removeFog = useMutation(api.fog.remove).withOptimisticUpdate((store, { fogId }) => {
-    const list = store.getQuery(api.fog.list, { stageId });
-    if (list) store.setQuery(api.fog.list, { stageId }, list.filter((f) => f._id !== fogId));
-  });
+  const paintFog = useMutation(api.fog.paint).withOptimisticUpdate(
+    (store, args) => {
+      const list = store.getQuery(api.fog.list, { stageId });
+      if (list)
+        store.setQuery(api.fog.list, { stageId }, [
+          ...list,
+          {
+            ...args,
+            campaignId,
+            x: 0,
+            y: 0,
+            w: 0,
+            h: 0,
+            _id: crypto.randomUUID() as Id<"fog">,
+            _creationTime: 0,
+          },
+        ]);
+    },
+  );
+  const updateFog = useMutation(api.fog.update).withOptimisticUpdate(
+    (store, { fogId, points }) => {
+      const list = store.getQuery(api.fog.list, { stageId });
+      if (list)
+        store.setQuery(
+          api.fog.list,
+          { stageId },
+          list.map((f) => (f._id === fogId ? { ...f, points } : f)),
+        );
+    },
+  );
+  const removeFog = useMutation(api.fog.remove).withOptimisticUpdate(
+    (store, { fogId }) => {
+      const list = store.getQuery(api.fog.list, { stageId });
+      if (list)
+        store.setQuery(
+          api.fog.list,
+          { stageId },
+          list.filter((f) => f._id !== fogId),
+        );
+    },
+  );
   // Fog shape being drawn, the selected one, and a live reshape preview. Board pixels.
-  const [fogLine, setFogLine] = useState<{ kind: FogKind; points: number[] } | null>(null);
+  const [fogLine, setFogLine] = useState<{
+    kind: FogKind;
+    points: number[];
+  } | null>(null);
   const [fogSel, setFogSel] = useState<Id<"fog"> | null>(null);
-  const [fogEdit, setFogEdit] = useState<{ id: Id<"fog">; points: number[] } | null>(null);
+  const [fogEdit, setFogEdit] = useState<{
+    id: Id<"fog">;
+    points: number[];
+  } | null>(null);
   // Areas from the first, grid-rectangle fog get corner points so they can be edited too
   // (except Reveal all's board-wide rect, which would swallow every click).
   const fogShapes = fog?.map((f) =>
@@ -692,7 +736,15 @@ function Board({
       ? { ...f, points: fogEdit.points }
       : f.points || f.w >= 2000
         ? f
-        : { ...f, points: rectPoints(f.x * CELL, f.y * CELL, (f.x + f.w) * CELL, (f.y + f.h) * CELL) },
+        : {
+            ...f,
+            points: rectPoints(
+              f.x * CELL,
+              f.y * CELL,
+              (f.x + f.w) * CELL,
+              (f.y + f.h) * CELL,
+            ),
+          },
   );
   const addDrawing = useMutation(api.drawings.add);
   const removeDrawing = useMutation(api.drawings.remove);
@@ -858,9 +910,7 @@ function Board({
       (dx, dy) => {
         const n = next(dx, dy);
         if (n.cols !== start.cols || n.rows !== start.rows)
-          void setBoardSize({ stageId, ...n }).finally(() =>
-            setSizing(null),
-          );
+          void setBoardSize({ stageId, ...n }).finally(() => setSizing(null));
         else setSizing(null);
       },
     );
@@ -1073,10 +1123,18 @@ function Board({
       el.removeEventListener("pointerup", onUp);
       setPanning(false);
       // A right-click that didn't drag opens the board menu instead of panning.
-      if (e.button === 2 && Math.hypot(u.clientX - e.clientX, u.clientY - e.clientY) < 4) {
+      if (
+        e.button === 2 &&
+        Math.hypot(u.clientX - e.clientX, u.clientY - e.clientY) < 4
+      ) {
         const r = ref.current!.getBoundingClientRect();
         const b = toBoard(u.clientX, u.clientY);
-        setMenu({ left: u.clientX - r.left, top: u.clientY - r.top, x: b.x, y: b.y });
+        setMenu({
+          left: u.clientX - r.left,
+          top: u.clientY - r.top,
+          x: b.x,
+          y: b.y,
+        });
       }
     };
     el.addEventListener("pointermove", onMove);
@@ -1508,7 +1566,13 @@ function Board({
       onDrop={onDrop}
     >
       {menu && (
-        <BoardMenu campaignId={campaignId} stageId={stageId} isDm={isDm} spot={menu} onClose={() => setMenu(null)} />
+        <BoardMenu
+          campaignId={campaignId}
+          stageId={stageId}
+          isDm={isDm}
+          spot={menu}
+          onClose={() => setMenu(null)}
+        />
       )}
       <div
         className="absolute top-0 left-0 origin-top-left"
@@ -1613,13 +1677,33 @@ function Board({
         {/* Fog of war: opaque for players, dimmed for the DM. Above tokens; a token being dragged (z-20) shows through. */}
         {/* The DM also sees it while using the fog tool, to prepare before switching it on. */}
         {(stage.fog || (isDm && tool === "fog")) && fog && (
-          <svg className="pointer-events-none absolute inset-0 z-[19] size-full overflow-visible" aria-hidden>
+          <svg
+            className="pointer-events-none absolute inset-0 z-[19] size-full overflow-visible"
+            aria-hidden
+          >
             <defs>
-              <mask id="fog-mask" maskUnits="userSpaceOnUse" x={-FOG_SPAN} y={-FOG_SPAN} width={FOG_SPAN * 2} height={FOG_SPAN * 2}>
-                <rect x={-FOG_SPAN} y={-FOG_SPAN} width={FOG_SPAN * 2} height={FOG_SPAN * 2} fill="white" />
+              <mask
+                id="fog-mask"
+                maskUnits="userSpaceOnUse"
+                x={-FOG_SPAN}
+                y={-FOG_SPAN}
+                width={FOG_SPAN * 2}
+                height={FOG_SPAN * 2}
+              >
+                <rect
+                  x={-FOG_SPAN}
+                  y={-FOG_SPAN}
+                  width={FOG_SPAN * 2}
+                  height={FOG_SPAN * 2}
+                  fill="white"
+                />
                 {fogShapes!.map((f) =>
                   f.points ? (
-                    <path key={f._id} d={fogPath(f.kind, f.points)} fill={f.reveal ? "black" : "white"} />
+                    <path
+                      key={f._id}
+                      d={fogPath(f.kind, f.points)}
+                      fill={f.reveal ? "black" : "white"}
+                    />
                   ) : (
                     <rect
                       key={f._id}
@@ -1632,7 +1716,10 @@ function Board({
                   ),
                 )}
                 {fogLine && (
-                  <path d={fogPath(fogLine.kind, fogLine.points)} fill={settings.fogHide ? "white" : "black"} />
+                  <path
+                    d={fogPath(fogLine.kind, fogLine.points)}
+                    fill={settings.fogHide ? "white" : "black"}
+                  />
                 )}
               </mask>
             </defs>
@@ -1648,29 +1735,37 @@ function Board({
           </svg>
         )}
         {fogLine && (
-          <svg className="pointer-events-none absolute inset-0 z-[19] size-full overflow-visible" aria-hidden>
+          <svg
+            className="pointer-events-none absolute inset-0 z-[19] size-full overflow-visible"
+            aria-hidden
+          >
             <path
               d={fogPath(fogLine.kind, fogLine.points)}
               fill="none"
-              stroke={settings.fogHide ? "var(--color-fg3)" : "var(--color-accent)"}
+              stroke={
+                settings.fogHide ? "var(--color-fg3)" : "var(--color-accent)"
+              }
               strokeWidth={2 / view.s}
               strokeDasharray={`${6 / view.s} ${4 / view.s}`}
             />
           </svg>
         )}
         {/* Fog shapes are editable with the Fog tool, or with Select on the GM layer while fog is on. */}
-        {isDm && fogShapes && (tool === "fog" || (tool === "select" && layer === "gm" && stage.fog)) && (
-          <FogEditor
-            byEdge={tool === "fog"}
-            shapes={fogShapes}
-            selected={fogSel}
-            scale={view.s}
-            onSelect={setFogSel}
-            toBoard={toBoard}
-            onPreview={setFogEdit}
-            onCommit={(fogId, points) => void updateFog({ fogId, points })}
-          />
-        )}
+        {isDm &&
+          fogShapes &&
+          (tool === "fog" ||
+            (tool === "select" && layer === "gm" && stage.fog)) && (
+            <FogEditor
+              byEdge={tool === "fog"}
+              shapes={fogShapes}
+              selected={fogSel}
+              scale={view.s}
+              onSelect={setFogSel}
+              toBoard={toBoard}
+              onPreview={setFogEdit}
+              onCommit={(fogId, points) => void updateFog({ fogId, points })}
+            />
+          )}
         {tokens?.map((t) => {
           const d = drag?.ids.includes(t._id) ? drag : null;
           const mine = canControl(t);
@@ -2242,215 +2337,6 @@ function TokenActions({
           Remove
         </Button>
       </div>
-    </div>
-  );
-}
-
-// The DM's picture library (kept across stages, sorted into folders) and this stage's size.
-// Uploading saves to the library and places on this stage; Place puts a saved one here again.
-function MapImages({
-  campaignId,
-  stageId,
-  size,
-  view,
-  onDone,
-}: {
-  campaignId: Id<"campaigns">;
-  stageId: Id<"stages">;
-  size: { cols: number; rows: number };
-  view: { x: number; y: number; s: number };
-  onDone: () => void;
-}) {
-  const library = useQuery(api.library.list, { campaignId });
-  const getUrl = useMutation(api.images.generateUploadUrl);
-  const save = useMutation(api.library.add);
-  const updatePic = useMutation(api.library.update);
-  const removePic = useMutation(api.library.remove);
-  const add = useMutation(api.images.add);
-  const setBoardSize = useMutation(api.stages.setSize);
-  const [cols, setCols] = useState(size.cols);
-  const [rows, setRows] = useState(size.rows);
-  const [folder, setFolder] = useState("");
-  const [status, setStatus] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const fail = (err: unknown) => setError(errorText(err));
-
-  // Big maps start as wide as the board at its top-left; small props land mid-view.
-  const place = (libraryId: Id<"library">, pw: number, ph: number, n = 0) => {
-    const cx = (innerWidth / 2 - 48 - view.x) / view.s;
-    const cy = (innerHeight / 2 - view.y) / view.s;
-    const w = Math.min(pw, size.cols * CELL);
-    const h = (w * ph) / pw;
-    const full = pw >= size.cols * CELL;
-    const x = full ? n * CELL : Math.max(0, Math.round((cx - w / 2) / CELL) * CELL) + n * CELL;
-    const y = full ? n * CELL : Math.max(0, Math.round((cy - h / 2) / CELL) * CELL) + n * CELL;
-    return add({ stageId, libraryId, x, y, w, h });
-  };
-
-  const upload = async (files: File[]) => {
-    setError(null);
-    for (const [n, file] of files.entries()) {
-      setStatus(`Compressing ${n + 1} of ${files.length}`);
-      const { blob, width, height } = await compressImage(file);
-      setStatus(`Uploading ${n + 1} of ${files.length}`);
-      const res = await fetch(await getUrl({ campaignId }), {
-        method: "POST",
-        headers: { "Content-Type": blob.type },
-        body: blob,
-      });
-      if (!res.ok) throw new Error("Upload failed");
-      const { storageId } = await res.json();
-      const name = file.name.replace(/\.[^.]+$/, "");
-      const libraryId = await save({ campaignId, storageId, name, folder, w: width, h: height });
-      await place(libraryId, width, height, n);
-    }
-  };
-
-  const folders = [...new Set((library ?? []).map((p) => p.folder ?? ""))].sort();
-
-  return (
-    <div className="flex max-h-[calc(100dvh-120px)] flex-col gap-3">
-      <h2 className="font-medium">Map images</h2>
-      <div className="flex items-end gap-2">
-        <Field label="Folder for new uploads">
-          <input
-            value={folder}
-            onChange={(e) => setFolder(e.target.value)}
-            placeholder="e.g. Dungeons"
-            list="library-folders"
-            className="w-full"
-          />
-        </Field>
-        <datalist id="library-folders">
-          {folders.filter(Boolean).map((f) => (
-            <option key={f} value={f} />
-          ))}
-        </datalist>
-      </div>
-      <label
-        className={`flex h-10 shrink-0 cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-fg font-medium text-deep transition-colors hover:opacity-90 ${status ? "pointer-events-none opacity-60" : ""}`}
-      >
-        <ImageUp size={16} strokeWidth={1.5} />
-        {status ?? "Upload images"}
-        <input
-          type="file"
-          accept="image/*"
-          multiple
-          className="sr-only"
-          disabled={!!status}
-          onChange={(e) => {
-            const files = [...(e.target.files ?? [])];
-            e.target.value = "";
-            if (files.length)
-              upload(files).then(onDone, (err) => {
-                fail(err);
-                setStatus(null);
-              });
-          }}
-        />
-      </label>
-      <p className="-mt-1 text-[12px] text-fg3">
-        Saved to your library and placed on this stage. Shrunk to 4096 px WebP first
-      </p>
-      <div className="-mx-1 min-h-0 flex-1 overflow-y-auto border-t border-line px-1 pt-2">
-        {library?.length === 0 && <p className="text-[13px] text-fg3">Your library is empty</p>}
-        {folders.map((f) => {
-          const pics = (library ?? [])
-            .filter((p) => (p.folder ?? "") === f)
-            .sort((a, b) => a.name.localeCompare(b.name));
-          return (
-            <details key={f || "-"} open className="group/folder mb-1">
-              <summary className="flex h-7 cursor-pointer list-none items-center gap-1.5 rounded-[6px] px-1 text-[12px] text-fg2 hover:bg-raised">
-                <ChevronDown size={13} strokeWidth={1.5} className="-rotate-90 transition-transform group-open/folder:rotate-0" />
-                <FolderIcon size={13} strokeWidth={1.5} />
-                <span className="flex-1 truncate">{f || "No folder"}</span>
-                <span className="text-fg3 tabular-nums">{pics.length}</span>
-              </summary>
-              {pics.map((p) => (
-                <div key={p._id} className="group flex items-center gap-2 rounded-[8px] py-1 pr-1 pl-2 hover:bg-raised">
-                  {p.url ? (
-                    <img src={p.url} alt="" className="size-9 shrink-0 rounded-[6px] object-cover" />
-                  ) : (
-                    <span className="size-9 shrink-0 rounded-[6px] bg-raised" />
-                  )}
-                  <button
-                    className="min-w-0 flex-1 truncate text-left text-[13px]"
-                    title="Rename"
-                    onClick={() => {
-                      const name = prompt("Picture name", p.name);
-                      if (name !== null) updatePic({ libraryId: p._id, name }).catch(fail);
-                    }}
-                  >
-                    {p.name}
-                  </button>
-                  <button
-                    title="Move to folder"
-                    className="grid size-7 place-items-center rounded-[6px] text-fg3 hover:bg-card hover:text-fg"
-                    onClick={() => {
-                      const to = prompt("Folder (leave empty for none)", p.folder ?? "");
-                      if (to !== null) updatePic({ libraryId: p._id, folder: to }).catch(fail);
-                    }}
-                  >
-                    <FolderIcon size={14} strokeWidth={1.5} />
-                  </button>
-                  <button
-                    title="Remove from library (copies already on stages stay)"
-                    className="grid size-7 place-items-center rounded-[6px] text-fg3 hover:bg-card hover:text-neg"
-                    onClick={() => {
-                      if (confirm(`Remove "${p.name}" from the library?`))
-                        removePic({ libraryId: p._id }).catch(fail);
-                    }}
-                  >
-                    <Trash2 size={14} strokeWidth={1.5} />
-                  </button>
-                  <button
-                    title="Place on this stage"
-                    className="grid size-7 place-items-center rounded-[6px] bg-card text-fg2 hover:text-fg"
-                    onClick={() => void place(p._id, p.w, p.h).then(onDone, fail)}
-                  >
-                    <Plus size={14} strokeWidth={1.5} />
-                  </button>
-                </div>
-              ))}
-            </details>
-          );
-        })}
-      </div>
-      <form
-        className="flex shrink-0 items-end gap-2 border-t border-line pt-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setBoardSize({ stageId, cols, rows }).catch(fail);
-        }}
-      >
-        <Field label="Width">
-          <input
-            type="number"
-            min={5}
-            max={200}
-            value={cols}
-            onChange={(e) => setCols(Number(e.target.value))}
-            className="w-20"
-          />
-        </Field>
-        <Field label="Height">
-          <input
-            type="number"
-            min={5}
-            max={200}
-            value={rows}
-            onChange={(e) => setRows(Number(e.target.value))}
-            className="w-20"
-          />
-        </Field>
-        <Button type="submit" className="h-10">
-          Save
-        </Button>
-      </form>
-      <p className="-mt-1 text-[12px] text-fg3">
-        This stage&apos;s play area in squares. You can also drag its bottom-right corner on the map
-      </p>
-      {error && <p className="text-[13px] text-neg">{error}</p>}
     </div>
   );
 }

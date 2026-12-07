@@ -97,3 +97,25 @@ img {
     opacity: 0;
   }
 }
+
+/* Switching stages: the new board fades in. */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* The players' bookmark drops onto the stage it moved to. */
+@keyframes bookmark-drop {
+  0% {
+    transform: translateY(-14px) scale(0.6);
+    opacity: 0;
+  }
+  60% {
+    transform: translateY(2px) scale(1.15);
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+  }
+}
