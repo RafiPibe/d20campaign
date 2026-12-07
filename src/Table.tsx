@@ -1781,7 +1781,7 @@ function Board({
           {drawings?.filter((d) => !d.hidden).map(renderDrawing)}
           {renderInk(false)}
         </svg>
-        <PingRings pings={pings} size={CELL * 3} />
+        <PingRings pings={pings} scale={view.s} />
         {/* Fog of war: opaque for players, dimmed for the DM. Above tokens; a token being dragged (z-20) shows through. */}
         {/* The DM also sees it while using the fog tool, to prepare before switching it on. */}
         {(stage.fog || (isDm && tool === "fog")) && fog && (

@@ -30,14 +30,16 @@ export function usePings(stageId: Id<"stages">) {
   return live;
 }
 
-// Drawn inside the board's zoomed layer, so `size` is in board pixels.
+// Drawn inside the board's zoomed layer; sizes divide by the zoom to stay screen-sized.
 export function PingRings({
   pings,
-  size,
+  scale,
 }: {
   pings: Doc<"pings">[];
-  size: number;
+  scale: number; // board zoom: the ping is sized in screen pixels so it reads at any zoom
 }) {
+  const size = 220 / scale;
+  const ring = 9 / scale;
   return pings.map((p) => (
     <div
       key={p._id}
@@ -50,16 +52,31 @@ export function PingRings({
       }}
       aria-hidden
     >
-      {[0, 350, 700].map((delay) => (
+      {[0, 300, 600].map((delay) => (
         <span
           key={delay}
-          className="absolute inset-0 rounded-full border-[6px] opacity-0"
+          className="absolute inset-0 rounded-full opacity-0"
           style={{
-            borderColor: p.color,
+            border: `${ring}px solid ${p.color}`,
+            // Thin dark edges keep the ring readable on any map colour; the glow adds pop.
+            boxShadow: `0 0 0 ${2 / scale}px rgb(0 0 0 / 0.45), inset 0 0 0 ${2 / scale}px rgb(0 0 0 / 0.45), 0 0 ${18 / scale}px ${p.color}`,
             animation: `ping-ring 1.2s var(--ease-out) ${delay}ms 2 both`,
           }}
         />
       ))}
+      {/* Solid centre dot marks the exact spot. */}
+      <span
+        className="absolute top-1/2 left-1/2 rounded-full"
+        style={{
+          width: 22 / scale,
+          height: 22 / scale,
+          translate: "-50% -50%",
+          background: p.color,
+          border: `${3 / scale}px solid white`,
+          boxShadow: `0 0 ${14 / scale}px ${p.color}`,
+          animation: "ping-dot 2.6s ease-out both",
+        }}
+      />
     </div>
   ));
 }
