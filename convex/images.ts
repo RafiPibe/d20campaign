@@ -1,22 +1,28 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
-import { requireMember } from "./access";
+import { requireMember, requireStage, stageAccess } from "./access";
+import { dropFileIfUnused } from "./library";
 import { recorder } from "./history";
 
-const MAX_BYTES = 10 * 1024 * 1024; // the browser compresses first; this is the hard cap
 const MAX_IMAGES = 50;
 const LIMIT = 100_000; // board pixels; keeps x/y/w/h sane
 
 export const list = query({
-  args: { campaignId: v.id("campaigns") },
-  handler: async (ctx, { campaignId }) => {
-    await requireMember(ctx, campaignId);
+  args: { stageId: v.id("stages") },
+  handler: async (ctx, { stageId }) => {
+    const a = await stageAccess(ctx, stageId);
+    if (!a?.open) return [];
     const images = await ctx.db
       .query("images")
-      .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+      .withIndex("by_stageId", (q) => q.eq("stageId", stageId))
       .take(MAX_IMAGES);
-    return await Promise.all(images.map(async (i) => ({ ...i, url: await ctx.storage.getUrl(i.storageId) })));
+    return await Promise.all(
+      images.map(async (i) => ({
+        ...i,
+        url: await ctx.storage.getUrl(i.storageId),
+      })),
+    );
   },
 });
 
@@ -30,27 +36,33 @@ export const generateUploadUrl = mutation({
 
 const box = { x: v.number(), y: v.number(), w: v.number(), h: v.number() };
 const clampBox = (b: { x: number; y: number; w: number; h: number }) => {
-  const c = (n: number, lo: number) => Math.round(Math.min(LIMIT, Math.max(lo, n)));
+  const c = (n: number, lo: number) =>
+    Math.round(Math.min(LIMIT, Math.max(lo, n)));
   return { x: c(b.x, -LIMIT), y: c(b.y, -LIMIT), w: c(b.w, 8), h: c(b.h, 8) };
 };
 
+// Places a library picture on a stage. The library entry owns the file.
 export const add = mutation({
-  args: { campaignId: v.id("campaigns"), storageId: v.id("_storage"), ...box },
-  handler: async (ctx, { campaignId, storageId, ...rest }) => {
-    await requireMember(ctx, campaignId, "dm");
-    const meta = await ctx.db.system.get("_storage", storageId);
-    const bad = !meta?.contentType?.startsWith("image/") || meta.size > MAX_BYTES;
+  args: { stageId: v.id("stages"), libraryId: v.id("library"), ...box },
+  handler: async (ctx, { stageId, libraryId, ...rest }) => {
+    const { stage } = await requireStage(ctx, stageId, "dm");
+    const pic = await ctx.db.get("library", libraryId);
+    if (pic?.campaignId !== stage.campaignId)
+      throw new ConvexError("That picture isn't in this campaign");
     const count = (
       await ctx.db
         .query("images")
-        .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+        .withIndex("by_stageId", (q) => q.eq("stageId", stageId))
         .take(MAX_IMAGES)
     ).length;
-    if (bad || count >= MAX_IMAGES) {
-      await ctx.storage.delete(storageId); // don't leave junk in the 1 GB free storage
-      throw new ConvexError(bad ? "Use an image under 10 MB" : `A map can hold ${MAX_IMAGES} images`);
-    }
-    return await ctx.db.insert("images", { campaignId, storageId, ...clampBox(rest) });
+    if (count >= MAX_IMAGES)
+      throw new ConvexError(`A stage can hold ${MAX_IMAGES} images`);
+    return await ctx.db.insert("images", {
+      campaignId: stage.campaignId,
+      stageId,
+      storageId: pic.storageId,
+      ...clampBox(rest),
+    });
   },
 });
 
@@ -61,7 +73,12 @@ async function loadForDm(ctx: MutationCtx, imageId: Id<"images">) {
   return Object.assign(image, { me });
 }
 
-const cropArg = v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() });
+const cropArg = v.object({
+  x: v.number(),
+  y: v.number(),
+  w: v.number(),
+  h: v.number(),
+});
 
 export const update = mutation({
   args: { imageId: v.id("images"), ...box, crop: v.optional(cropArg) },
@@ -74,7 +91,12 @@ export const update = mutation({
     await ctx.db.patch("images", imageId, {
       ...clampBox(rest),
       ...(crop && {
-        crop: { x: c01(crop.x), y: c01(crop.y), w: Math.max(0.02, c01(crop.w)), h: Math.max(0.02, c01(crop.h)) },
+        crop: {
+          x: c01(crop.x),
+          y: c01(crop.y),
+          w: Math.max(0.02, c01(crop.w)),
+          h: Math.max(0.02, c01(crop.h)),
+        },
       }),
     });
     await rec.commit(image.campaignId, image.me);
@@ -97,6 +119,6 @@ export const remove = mutation({
   handler: async (ctx, { imageId }) => {
     const image = await loadForDm(ctx, imageId);
     await ctx.db.delete("images", imageId);
-    await ctx.storage.delete(image.storageId);
+    await dropFileIfUnused(ctx, image.storageId); // only if its library entry is gone too
   },
 });

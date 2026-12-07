@@ -27,8 +27,29 @@ export default defineSchema({
     joinCode: v.string(),
     gridCells: v.number(), // board width in grid squares
     gridRows: v.optional(v.number()), // board height; unset = grows to cover the map images
-    fog: v.optional(v.boolean()), // fog of war on: players see only revealed areas
+    fog: v.optional(v.boolean()), // legacy: moved to stages
+    playerStageId: v.optional(v.id("stages")), // the stage every player sees (the bookmark)
   }).index("by_joinCode", ["joinCode"]),
+  // Scenes in a campaign. Everything on the board belongs to one; the DM can view any,
+  // players only the campaign's playerStageId.
+  stages: defineTable({
+    campaignId: v.id("campaigns"),
+    name: v.string(),
+    gridCells: v.number(), // board width in grid squares
+    gridRows: v.optional(v.number()), // board height; unset = grows to cover the map images
+    fog: v.optional(v.boolean()), // fog of war on: players see only revealed areas
+  }).index("by_campaignId", ["campaignId"]),
+  // The DM's uploaded map pictures, reusable on any stage. Owns the stored file.
+  library: defineTable({
+    campaignId: v.id("campaigns"),
+    storageId: v.id("_storage"),
+    name: v.string(),
+    folder: v.optional(v.string()),
+    w: v.number(), // natural size in board px, used when placing
+    h: v.number(),
+  })
+    .index("by_campaignId", ["campaignId"])
+    .index("by_storageId", ["storageId"]),
   // Role lives here, not on the user: the same account can DM one game and play in another.
   members: defineTable({
     campaignId: v.id("campaigns"),
@@ -41,6 +62,7 @@ export default defineSchema({
     .index("by_userId", ["userId"]),
   tokens: defineTable({
     campaignId: v.id("campaigns"),
+    stageId: v.optional(v.id("stages")), // optional only until old rows are migrated
     name: v.string(),
     color: v.string(),
     x: v.number(), // grid cells
@@ -50,7 +72,9 @@ export default defineSchema({
     size: v.optional(v.number()), // width/height in grid squares, default 1; only the DM changes it
     rotation: v.optional(v.number()), // degrees, 0..359; whoever controls the token can turn it
     characterId: v.optional(v.id("characters")), // dropped from the character list: picture, name, controllers come from it
-  }).index("by_campaignId", ["campaignId"]),
+  })
+    .index("by_campaignId", ["campaignId"])
+    .index("by_stageId", ["stageId"]),
   // The DM's character list. Controllers are the players allowed to move its tokens.
   characters: defineTable({
     campaignId: v.id("campaigns"),
@@ -63,6 +87,7 @@ export default defineSchema({
   // Map layer: pictures the DM places, moves and resizes. Position and size in board pixels.
   images: defineTable({
     campaignId: v.id("campaigns"),
+    stageId: v.optional(v.id("stages")), // optional only until old rows are migrated
     storageId: v.id("_storage"),
     x: v.number(),
     y: v.number(),
@@ -72,10 +97,14 @@ export default defineSchema({
     crop: v.optional(
       v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() }),
     ), // visible part, fractions 0..1
-  }).index("by_campaignId", ["campaignId"]),
+  })
+    .index("by_campaignId", ["campaignId"])
+    .index("by_stageId", ["stageId"])
+    .index("by_storageId", ["storageId"]),
   // Scribbles on the map. Anyone draws; the DM deletes any, players only their own.
   drawings: defineTable({
     campaignId: v.id("campaigns"),
+    stageId: v.optional(v.id("stages")), // optional only until old rows are migrated
     userId: v.id("users"),
     kind: v.union(
       v.literal("free"),
@@ -88,10 +117,13 @@ export default defineSchema({
     fill: v.optional(v.string()),
     width: v.number(),
     hidden: v.optional(v.boolean()), // on the GM layer: only the DM sees it
-  }).index("by_campaignId", ["campaignId"]),
+  })
+    .index("by_campaignId", ["campaignId"])
+    .index("by_stageId", ["stageId"]),
   // Fog of war edits, applied oldest first over a fully fogged board. Rects in grid cells.
   fog: defineTable({
     campaignId: v.id("campaigns"),
+    stageId: v.optional(v.id("stages")), // optional only until old rows are migrated
     reveal: v.boolean(), // true clears fog, false paints it back
     points: v.optional(v.array(v.number())), // outline [x0, y0, ...] in board px; unset = the cell rect below
     kind: v.optional(v.literal("ellipse")), // points are then the two corners of its box
@@ -99,7 +131,9 @@ export default defineSchema({
     y: v.number(),
     w: v.number(),
     h: v.number(),
-  }).index("by_campaignId", ["campaignId"]),
+  })
+    .index("by_campaignId", ["campaignId"])
+    .index("by_stageId", ["stageId"]),
   // Undo/redo: each entry is one action's before/after snapshots. gm = done by the DM.
   history: defineTable({
     campaignId: v.id("campaigns"),
@@ -121,14 +155,21 @@ export default defineSchema({
     ),
   })
     .index("by_campaignId_and_gm_and_undone", ["campaignId", "gm", "undone"])
-    .index("by_campaignId_and_userId_and_undone", ["campaignId", "userId", "undone"]),
+    .index("by_campaignId_and_userId_and_undone", [
+      "campaignId",
+      "userId",
+      "undone",
+    ]),
   // Pings everyone sees briefly; only the newest few are kept.
   pings: defineTable({
     campaignId: v.id("campaigns"),
+    stageId: v.optional(v.id("stages")), // optional only until old rows are migrated
     x: v.number(), // board pixels
     y: v.number(),
     color: v.string(),
-  }).index("by_campaignId", ["campaignId"]),
+  })
+    .index("by_campaignId", ["campaignId"])
+    .index("by_stageId", ["stageId"]),
   messages: defineTable({
     campaignId: v.id("campaigns"),
     userId: v.id("users"),

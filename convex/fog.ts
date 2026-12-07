@@ -1,26 +1,27 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { requireMember } from "./access";
+import { requireMember, requireStage, stageAccess } from "./access";
 import { recorder } from "./history";
 
 const MAX_FOG = 500;
 
 export const list = query({
-  args: { campaignId: v.id("campaigns") },
-  handler: async (ctx, { campaignId }) => {
-    await requireMember(ctx, campaignId);
+  args: { stageId: v.id("stages") },
+  handler: async (ctx, { stageId }) => {
+    const a = await stageAccess(ctx, stageId);
+    if (!a?.open) return [];
     return await ctx.db
       .query("fog")
-      .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+      .withIndex("by_stageId", (q) => q.eq("stageId", stageId))
       .take(MAX_FOG);
   },
 });
 
 export const setEnabled = mutation({
-  args: { campaignId: v.id("campaigns"), on: v.boolean() },
-  handler: async (ctx, { campaignId, on }) => {
-    await requireMember(ctx, campaignId, "dm");
-    await ctx.db.patch("campaigns", campaignId, { fog: on });
+  args: { stageId: v.id("stages"), on: v.boolean() },
+  handler: async (ctx, { stageId, on }) => {
+    await requireStage(ctx, stageId, "dm");
+    await ctx.db.patch("stages", stageId, { fog: on });
   },
 });
 
@@ -51,25 +52,32 @@ function shape(points: number[], kind: "ellipse" | undefined) {
 // DM reveals or re-fogs a shape (outline points in board pixels; an ellipse is its two box corners).
 export const paint = mutation({
   args: {
-    campaignId: v.id("campaigns"),
+    stageId: v.id("stages"),
     reveal: v.boolean(),
     points: v.array(v.number()),
     kind: kindArg,
   },
-  handler: async (ctx, { campaignId, reveal, points, kind }) => {
-    const me = await requireMember(ctx, campaignId, "dm");
+  handler: async (ctx, { stageId, reveal, points, kind }) => {
+    const { stage, me } = await requireStage(ctx, stageId, "dm");
+    const campaignId = stage.campaignId;
     const s = shape(points, kind);
     const count = (
       await ctx.db
         .query("fog")
-        .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+        .withIndex("by_stageId", (q) => q.eq("stageId", stageId))
         .take(MAX_FOG)
     ).length;
     if (count >= MAX_FOG)
       throw new ConvexError(
         "Too many fog edits. Use Cover all or Reveal all to start fresh",
       );
-    const id = await ctx.db.insert("fog", { campaignId, reveal, kind, ...s });
+    const id = await ctx.db.insert("fog", {
+      campaignId,
+      stageId,
+      reveal,
+      kind,
+      ...s,
+    });
     const rec = recorder(ctx);
     rec.created("fog", id);
     await rec.commit(campaignId, me);
@@ -106,13 +114,14 @@ export const remove = mutation({
 
 // DM starts over: everything fogged, or everything revealed.
 export const reset = mutation({
-  args: { campaignId: v.id("campaigns"), reveal: v.boolean() },
-  handler: async (ctx, { campaignId, reveal }) => {
-    const me = await requireMember(ctx, campaignId, "dm");
+  args: { stageId: v.id("stages"), reveal: v.boolean() },
+  handler: async (ctx, { stageId, reveal }) => {
+    const { stage, me } = await requireStage(ctx, stageId, "dm");
+    const campaignId = stage.campaignId;
     const rec = recorder(ctx);
     const all = await ctx.db
       .query("fog")
-      .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+      .withIndex("by_stageId", (q) => q.eq("stageId", stageId))
       .take(MAX_FOG);
     for (const f of all) {
       await rec.touch("fog", f._id);
@@ -124,6 +133,7 @@ export const reset = mutation({
         "fog",
         await ctx.db.insert("fog", {
           campaignId,
+          stageId,
           reveal: true,
           x: -1000,
           y: -1000,

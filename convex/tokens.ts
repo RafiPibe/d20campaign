@@ -1,15 +1,17 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { requireMember } from "./access";
+import { requireMember, requireStage, stageAccess } from "./access";
 import { recorder } from "./history";
 
 export const list = query({
-  args: { campaignId: v.id("campaigns") },
-  handler: async (ctx, { campaignId }) => {
-    const me = await requireMember(ctx, campaignId);
+  args: { stageId: v.id("stages") },
+  handler: async (ctx, { stageId }) => {
+    const a = await stageAccess(ctx, stageId);
+    if (!a?.open) return [];
+    const me = a.me;
     const tokens = await ctx.db
       .query("tokens")
-      .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+      .withIndex("by_stageId", (q) => q.eq("stageId", stageId))
       .take(500);
     // Hidden tokens never leave the server for players.
     const visible = me.role === "dm" ? tokens : tokens.filter((t) => !t.hidden);
@@ -33,7 +35,7 @@ export const list = query({
 
 export const add = mutation({
   args: {
-    campaignId: v.id("campaigns"),
+    stageId: v.id("stages"),
     name: v.string(),
     x: v.number(),
     y: v.number(),
@@ -42,11 +44,12 @@ export const add = mutation({
     hidden: v.optional(v.boolean()), // placed on the GM layer (DM only)
   },
   handler: async (ctx, args) => {
-    const me = await requireMember(ctx, args.campaignId);
+    const { stage, me } = await requireStage(ctx, args.stageId);
+    const campaignId = stage.campaignId;
     const character = args.characterId
       ? await ctx.db.get("characters", args.characterId)
       : null;
-    if (args.characterId && character?.campaignId !== args.campaignId)
+    if (args.characterId && character?.campaignId !== campaignId)
       throw new ConvexError("That character isn't in this campaign");
     // Free-form tokens are the DM's tool; players only place characters assigned to them.
     if (!character && me.role !== "dm")
@@ -59,9 +62,7 @@ export const add = mutation({
       const existing = (
         await ctx.db
           .query("tokens")
-          .withIndex("by_campaignId", (q) =>
-            q.eq("campaignId", args.campaignId),
-          )
+          .withIndex("by_stageId", (q) => q.eq("stageId", args.stageId))
           .take(500)
       ).find((t) => t.characterId === character._id && !t.hidden);
       if (existing) {
@@ -71,7 +72,7 @@ export const add = mutation({
           x: Math.max(0, Math.round(args.x)),
           y: Math.max(0, Math.round(args.y)),
         });
-        await rec.commit(args.campaignId, me);
+        await rec.commit(campaignId, me);
         return existing._id;
       }
     }
@@ -81,7 +82,7 @@ export const add = mutation({
       ? await ctx.db
           .query("members")
           .withIndex("by_campaignId_and_userId", (q) =>
-            q.eq("campaignId", args.campaignId).eq("userId", ownerId),
+            q.eq("campaignId", campaignId).eq("userId", ownerId),
           )
           .unique()
       : null;
@@ -92,7 +93,7 @@ export const add = mutation({
           .query("members")
           .withIndex("by_campaignId_and_userId", (q) =>
             q
-              .eq("campaignId", args.campaignId)
+              .eq("campaignId", campaignId)
               .eq("userId", character.controllers[0]),
           )
           .unique()
@@ -107,9 +108,7 @@ export const add = mutation({
       (
         await ctx.db
           .query("tokens")
-          .withIndex("by_campaignId", (q) =>
-            q.eq("campaignId", args.campaignId),
-          )
+          .withIndex("by_stageId", (q) => q.eq("stageId", args.stageId))
           .take(500)
       )
         .filter((t) => t.hidden === hidden)
@@ -119,7 +118,8 @@ export const add = mutation({
     const y = Math.max(0, Math.round(args.y));
     while (taken.has(`${x},${y}`)) x++;
     const id = await ctx.db.insert("tokens", {
-      campaignId: args.campaignId,
+      campaignId,
+      stageId: args.stageId,
       name,
       color: owner?.color ?? firstController?.color ?? "#8a847a",
       x,
@@ -130,7 +130,7 @@ export const add = mutation({
     });
     const rec = recorder(ctx);
     rec.created("tokens", id);
-    await rec.commit(args.campaignId, me);
+    await rec.commit(campaignId, me);
     return id;
   },
 });

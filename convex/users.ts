@@ -8,7 +8,12 @@ import { requireUser } from "./access";
 // Convex Auth calls this on sign-up. The public name is set right after (setName),
 // so other players never see the login email.
 export const createUser = internalMutation({
-  args: { method: v.object({ name: v.literal("usernamePassword"), profile: v.object({}) }) },
+  args: {
+    method: v.object({
+      name: v.literal("usernamePassword"),
+      profile: v.object({}),
+    }),
+  },
   returns: v.id("users"),
   handler: async (ctx) => await ctx.db.insert("users", {}),
 });
@@ -18,7 +23,9 @@ export async function displayName(ctx: QueryCtx, userId: Id<"users">) {
   const user = await ctx.db.get("users", userId);
   return (
     user?.name ??
-    (await ctx.runQuery(components.authUsername.public.getUsername, { userId })) ??
+    (await ctx.runQuery(components.authUsername.public.getUsername, {
+      userId,
+    })) ??
     null
   );
 }
@@ -37,7 +44,8 @@ export const setName = mutation({
   handler: async (ctx, args) => {
     const userId = await requireUser(ctx);
     const name = args.name.trim();
-    if (name.length < 2 || name.length > 24) throw new ConvexError("Use 2 to 24 characters");
+    if (name.length < 2 || name.length > 24)
+      throw new ConvexError("Use 2 to 24 characters");
     if (name.includes("@")) throw new ConvexError("Pick a name, not an email");
     await ctx.db.patch("users", userId, { name });
     // Keep the name shown in existing campaigns in sync.
@@ -55,15 +63,22 @@ export const deleteAccount = internalMutation({
   args: { email: v.string() },
   handler: async (ctx, { email }) => {
     const login = email.trim().toLowerCase();
-    const userId = await ctx.runQuery(components.authUsername.public.getUserIdByUsername, {
-      username: login,
-    });
+    const userId = await ctx.runQuery(
+      components.authUsername.public.getUserIdByUsername,
+      {
+        username: login,
+      },
+    );
     if (!userId) throw new ConvexError(`No login for ${login}`);
-    const sessions = await ctx.runQuery(components.auth.public.listSessions, { userId });
+    const sessions = await ctx.runQuery(components.auth.public.listSessions, {
+      userId,
+    });
     await ctx.runMutation(components.auth.public.revokeSessions, {
       sessionIds: sessions.map((s) => s.sessionId),
     });
-    await ctx.runMutation(components.authUsername.public.deleteUsername, { userId });
+    await ctx.runMutation(components.authUsername.public.deleteUsername, {
+      userId,
+    });
     const id = userId as Id<"users">;
     // shortcut: campaigns they DM keep running without a DM; fine while there are few users
     const memberships = await ctx.db

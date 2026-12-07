@@ -61,11 +61,11 @@ function Swatches({
 }
 
 export function DrawPanel({
-  campaignId,
+  stageId,
   isDm,
   onGm,
 }: {
-  campaignId: Id<"campaigns">;
+  stageId: Id<"stages">;
   isDm: boolean;
   onGm?: boolean;
 }) {
@@ -162,7 +162,7 @@ export function DrawPanel({
                 : "Clear all of your drawings?",
             )
           )
-            void clear({ campaignId });
+            void clear({ stageId });
         }}
       >
         <Trash2 size={16} strokeWidth={1.5} />

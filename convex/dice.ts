@@ -9,8 +9,14 @@ export type Roll = {
 const TERM = /([+-]?)\s*(?:(\d*)d(\d+)|(\d+))/gy;
 
 // Returns null when the expression isn't a valid roll like "2d6+1d4-1".
-export function roll(expr: string, rand: () => number = Math.random): Roll | null {
-  const src = expr.trim().toLowerCase().replace(/\s*([+-])\s*/g, "$1");
+export function roll(
+  expr: string,
+  rand: () => number = Math.random,
+): Roll | null {
+  const src = expr
+    .trim()
+    .toLowerCase()
+    .replace(/\s*([+-])\s*/g, "$1");
   if (!src || /\s/.test(src)) return null; // "1d20 2" must not become "1d202"
   const out: Roll = { expr: src, dice: [], modifier: 0, total: 0 };
   TERM.lastIndex = 0;
@@ -23,8 +29,12 @@ export function roll(expr: string, rand: () => number = Math.random): Roll | nul
       const count = m[2] ? Number(m[2]) : 1;
       const sides = Number(m[3]);
       diceCount += count;
-      if (count < 1 || sides < 2 || sides > 1000 || diceCount > 100) return null;
-      const results = Array.from({ length: count }, () => 1 + Math.floor(rand() * sides));
+      if (count < 1 || sides < 2 || sides > 1000 || diceCount > 100)
+        return null;
+      const results = Array.from(
+        { length: count },
+        () => 1 + Math.floor(rand() * sides),
+      );
       out.dice.push({ sides, results, sign });
       out.total += sign * results.reduce((a, b) => a + b, 0);
     } else {

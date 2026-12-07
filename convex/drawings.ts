@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { requireMember } from "./access";
+import { requireMember, requireStage, stageAccess } from "./access";
 import { recorder } from "./history";
 
 const MAX_DRAWINGS = 500;
@@ -9,12 +9,14 @@ const MAX_COORDS = 4000;
 const HEX = /^#[0-9a-f]{6}$/i;
 
 export const list = query({
-  args: { campaignId: v.id("campaigns") },
-  handler: async (ctx, { campaignId }) => {
-    const me = await requireMember(ctx, campaignId);
+  args: { stageId: v.id("stages") },
+  handler: async (ctx, { stageId }) => {
+    const a = await stageAccess(ctx, stageId);
+    if (!a?.open) return [];
+    const me = a.me;
     const all = await ctx.db
       .query("drawings")
-      .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+      .withIndex("by_stageId", (q) => q.eq("stageId", stageId))
       .take(MAX_DRAWINGS);
     // GM-layer drawings never leave the server for players.
     return me.role === "dm" ? all : all.filter((d) => !d.hidden);
@@ -23,7 +25,7 @@ export const list = query({
 
 export const add = mutation({
   args: {
-    campaignId: v.id("campaigns"),
+    stageId: v.id("stages"),
     kind: v.union(
       v.literal("free"),
       v.literal("line"),
@@ -38,9 +40,10 @@ export const add = mutation({
   },
   handler: async (
     ctx,
-    { campaignId, kind, points, color, fill, width, hidden },
+    { stageId, kind, points, color, fill, width, hidden },
   ) => {
-    const me = await requireMember(ctx, campaignId);
+    const { stage, me } = await requireStage(ctx, stageId);
+    const campaignId = stage.campaignId;
     if (
       points.length < 2 ||
       points.length % 2 ||
@@ -53,7 +56,7 @@ export const add = mutation({
     const count = (
       await ctx.db
         .query("drawings")
-        .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+        .withIndex("by_stageId", (q) => q.eq("stageId", stageId))
         .take(MAX_DRAWINGS)
     ).length;
     if (count >= MAX_DRAWINGS)
@@ -62,6 +65,7 @@ export const add = mutation({
       );
     const id = await ctx.db.insert("drawings", {
       campaignId,
+      stageId,
       userId: me.userId,
       kind,
       points: points.map((n) => Math.round(n * 10) / 10),
@@ -94,12 +98,13 @@ export const remove = mutation({
 
 // DM clears every drawing; a player clears only their own.
 export const clear = mutation({
-  args: { campaignId: v.id("campaigns") },
-  handler: async (ctx, { campaignId }) => {
-    const me = await requireMember(ctx, campaignId);
+  args: { stageId: v.id("stages") },
+  handler: async (ctx, { stageId }) => {
+    const { stage, me } = await requireStage(ctx, stageId);
+    const campaignId = stage.campaignId;
     const all = await ctx.db
       .query("drawings")
-      .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+      .withIndex("by_stageId", (q) => q.eq("stageId", stageId))
       .take(MAX_DRAWINGS);
     const rec = recorder(ctx);
     for (const d of all)
@@ -151,7 +156,10 @@ export const setHidden = mutation({
     for (const id of drawingIds.slice(0, 200)) {
       const d = await ctx.db.get("drawings", id);
       if (!d) continue;
-      who = { campaignId: d.campaignId, me: await requireMember(ctx, d.campaignId, "dm") };
+      who = {
+        campaignId: d.campaignId,
+        me: await requireMember(ctx, d.campaignId, "dm"),
+      };
       await rec.touch("drawings", id);
       await ctx.db.patch("drawings", id, { hidden });
     }

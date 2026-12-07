@@ -8,10 +8,10 @@ import { bounds } from "./draw";
 import { fogPath, resizePoints, type FogKind } from "./fogShape";
 
 export function FogPanel({
-  campaignId,
+  stageId,
   on,
 }: {
-  campaignId: Id<"campaigns">;
+  stageId: Id<"stages">;
   on: boolean;
 }) {
   const s = useSettings();
@@ -27,7 +27,7 @@ export function FogPanel({
           className="mt-0.5 size-4 accent-[var(--color-accent)]"
           checked={on}
           onChange={(e) =>
-            void setEnabled({ campaignId, on: e.target.checked })
+            void setEnabled({ stageId, on: e.target.checked })
           }
         />
         <span>
@@ -93,14 +93,14 @@ export function FogPanel({
           size="sm"
           onClick={() =>
             confirm("Fog the whole map again?") &&
-            void reset({ campaignId, reveal: false })
+            void reset({ stageId, reveal: false })
           }
         >
           Cover all
         </Button>
         <Button
           size="sm"
-          onClick={() => void reset({ campaignId, reveal: true })}
+          onClick={() => void reset({ stageId, reveal: true })}
         >
           Reveal all
         </Button>

@@ -25,7 +25,13 @@ export const list = query({
       )
       .map((m) =>
         // A player's GM roll: they learn that they rolled, never the number.
-        m.gmOnly && me.role !== "dm" ? { ...m, roll: undefined, text: `Rolled ${m.roll?.expr ?? ""} for the DM` } : m,
+        m.gmOnly && me.role !== "dm"
+          ? {
+              ...m,
+              roll: undefined,
+              text: `Rolled ${m.roll?.expr ?? ""} for the DM`,
+            }
+          : m,
       )
       .reverse();
   },
@@ -41,11 +47,18 @@ export const send = mutation({
     const me = await requireMember(ctx, campaignId);
     const input = body.trim().slice(0, 1000);
     if (!input) return;
-    const [, cmd, rest = ""] = input.match(/^\/(r|roll|gr|gmroll|sr|w)\b\s*(.*)$/is) ?? [];
-    const base = { campaignId, userId: me.userId, name: me.name, color: me.color };
+    const [, cmd, rest = ""] =
+      input.match(/^\/(r|roll|gr|gmroll|sr|w)\b\s*(.*)$/is) ?? [];
+    const base = {
+      campaignId,
+      userId: me.userId,
+      name: me.name,
+      color: me.color,
+    };
 
     if (input.toLowerCase() === "/clearchat") {
-      if (me.role !== "dm") throw new ConvexError("Only the DM can clear the chat");
+      if (me.role !== "dm")
+        throw new ConvexError("Only the DM can clear the chat");
       // Delete for real (frees the database), in batches; then leave one note.
       await ctx.scheduler.runAfter(0, internal.messages.clearBatch, {
         campaignId,
@@ -60,13 +73,19 @@ export const send = mutation({
       if (!rest) throw new ConvexError("Write something to whisper");
       const members = await ctx.db
         .query("members")
-        .withIndex("by_campaignId_and_userId", (q) => q.eq("campaignId", campaignId))
+        .withIndex("by_campaignId_and_userId", (q) =>
+          q.eq("campaignId", campaignId),
+        )
         .take(50);
       const hit = matchRecipient(rest, members);
       if (!hit) {
         await ctx.db.insert("messages", { ...base, text: rest, toDm: true });
       } else if (hit.member.role === "dm") {
-        await ctx.db.insert("messages", { ...base, text: hit.text, toDm: true });
+        await ctx.db.insert("messages", {
+          ...base,
+          text: hit.text,
+          toDm: true,
+        });
       } else {
         await ctx.db.insert("messages", {
           ...base,
@@ -78,7 +97,8 @@ export const send = mutation({
       }
     } else {
       // Label after the dice is optional: "/r 1d20+3 stealth"
-      const [, expr, label = ""] = rest.match(/^([\dd+\-\s]+?)(?:\s+([^\d+\-\s].*))?$/i) ?? [];
+      const [, expr, label = ""] =
+        rest.match(/^([\dd+\-\s]+?)(?:\s+([^\d+\-\s].*))?$/i) ?? [];
       const result = expr ? roll(expr) : null;
       if (!result) throw new ConvexError(`Can't roll "${rest}". Try /r 1d20+3`);
       const c = cmd.toLowerCase();
@@ -101,7 +121,11 @@ const CLEAR_BATCH = 500;
 export const clearBatch = internalMutation({
   args: {
     campaignId: v.id("campaigns"),
-    note: v.object({ userId: v.id("users"), name: v.string(), color: v.string() }),
+    note: v.object({
+      userId: v.id("users"),
+      name: v.string(),
+      color: v.string(),
+    }),
   },
   handler: async (ctx, { campaignId, note }) => {
     const rows = await ctx.db
@@ -110,9 +134,17 @@ export const clearBatch = internalMutation({
       .take(CLEAR_BATCH);
     for (const m of rows) await ctx.db.delete("messages", m._id);
     if (rows.length === CLEAR_BATCH) {
-      await ctx.scheduler.runAfter(0, internal.messages.clearBatch, { campaignId, note });
+      await ctx.scheduler.runAfter(0, internal.messages.clearBatch, {
+        campaignId,
+        note,
+      });
     } else {
-      await ctx.db.insert("messages", { campaignId, ...note, text: "Cleared the chat", toDm: false });
+      await ctx.db.insert("messages", {
+        campaignId,
+        ...note,
+        text: "Cleared the chat",
+        toDm: false,
+      });
     }
   },
 });

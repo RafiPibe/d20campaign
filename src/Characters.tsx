@@ -204,19 +204,6 @@ function CharacterEditor({
               : x,
           ),
         );
-      if (patch.frame !== undefined) {
-        const tokens = store.getQuery(api.tokens.list, {
-          campaignId: c.campaignId,
-        });
-        if (tokens)
-          store.setQuery(
-            api.tokens.list,
-            { campaignId: c.campaignId },
-            tokens.map((t) =>
-              t.characterId === characterId ? { ...t, frame: patch.frame } : t,
-            ),
-          );
-      }
     },
   );
   const getUrl = useMutation(api.characters.generateUploadUrl);

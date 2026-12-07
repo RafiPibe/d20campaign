@@ -1,12 +1,26 @@
 import { ConvexError, v } from "convex/values";
-import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
+import {
+  internalMutation,
+  mutation,
+  query,
+  type MutationCtx,
+} from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 import { requireMember, requireUser } from "./access";
 import { displayName } from "./users";
 import { internal } from "./_generated/api";
 
 // Player colors, assigned in join order.
-const COLORS = ["#d9a35b", "#6fa8c7", "#c76f6f", "#7fb07a", "#b48ac7", "#c7a96f", "#6fc7b5", "#c78a6f"];
+const COLORS = [
+  "#d9a35b",
+  "#6fa8c7",
+  "#c76f6f",
+  "#7fb07a",
+  "#b48ac7",
+  "#c7a96f",
+  "#6fc7b5",
+  "#c78a6f",
+];
 
 const username = async (ctx: MutationCtx, userId: Id<"users">) =>
   (await displayName(ctx, userId)) ?? "Adventurer";
@@ -37,7 +51,17 @@ export const create = mutation({
     if (!trimmed) throw new ConvexError("Name the campaign");
     // shortcut: 6 random chars, collision is ~1 in 10^9; check-and-retry if it ever matters
     const joinCode = Math.random().toString(36).slice(2, 8).toUpperCase();
-    const campaignId = await ctx.db.insert("campaigns", { name: trimmed, joinCode, gridCells: 30 });
+    const campaignId = await ctx.db.insert("campaigns", {
+      name: trimmed,
+      joinCode,
+      gridCells: 30,
+    });
+    const stageId = await ctx.db.insert("stages", {
+      campaignId,
+      name: "Stage 1",
+      gridCells: 30,
+    });
+    await ctx.db.patch("campaigns", campaignId, { playerStageId: stageId });
     await ctx.db.insert("members", {
       campaignId,
       userId,
@@ -55,7 +79,9 @@ export const join = mutation({
     const userId = await requireUser(ctx);
     const campaign = await ctx.db
       .query("campaigns")
-      .withIndex("by_joinCode", (q) => q.eq("joinCode", joinCode.trim().toUpperCase()))
+      .withIndex("by_joinCode", (q) =>
+        q.eq("joinCode", joinCode.trim().toUpperCase()),
+      )
       .unique();
     if (!campaign) throw new ConvexError("No campaign with that code");
     const existing = await ctx.db
@@ -68,7 +94,9 @@ export const join = mutation({
     const count = (
       await ctx.db
         .query("members")
-        .withIndex("by_campaignId_and_userId", (q) => q.eq("campaignId", campaign._id))
+        .withIndex("by_campaignId_and_userId", (q) =>
+          q.eq("campaignId", campaign._id),
+        )
         .take(COLORS.length)
     ).length;
     await ctx.db.insert("members", {
@@ -89,26 +117,41 @@ export const get = query({
     const campaign = (await ctx.db.get("campaigns", campaignId))!;
     const members = await ctx.db
       .query("members")
-      .withIndex("by_campaignId_and_userId", (q) => q.eq("campaignId", campaignId))
+      .withIndex("by_campaignId_and_userId", (q) =>
+        q.eq("campaignId", campaignId),
+      )
       .take(50);
+    // Players only learn about the stage they're on.
+    const stages =
+      me.role === "dm"
+        ? await ctx.db
+            .query("stages")
+            .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+            .take(50)
+        : campaign.playerStageId
+          ? [(await ctx.db.get("stages", campaign.playerStageId))!].filter(
+              Boolean,
+            )
+          : [];
     return {
       name: campaign.name,
-      gridCells: campaign.gridCells,
-      gridRows: campaign.gridRows ?? null,
-      fog: campaign.fog ?? false,
+      playerStageId: campaign.playerStageId ?? null,
+      stages: stages.map((s) => ({
+        _id: s._id,
+        name: s.name,
+        gridCells: s.gridCells,
+        gridRows: s.gridRows ?? null,
+        fog: s.fog ?? false,
+      })),
       joinCode: me.role === "dm" ? campaign.joinCode : null,
       me: { userId: me.userId, role: me.role, name: me.name },
-      members: members.map((m) => ({ userId: m.userId, name: m.name, role: m.role, color: m.color })),
+      members: members.map((m) => ({
+        userId: m.userId,
+        name: m.name,
+        role: m.role,
+        color: m.color,
+      })),
     };
-  },
-});
-
-export const setBoardSize = mutation({
-  args: { campaignId: v.id("campaigns"), cols: v.number(), rows: v.number() },
-  handler: async (ctx, { campaignId, cols, rows }) => {
-    await requireMember(ctx, campaignId, "dm");
-    const c = (n: number) => Math.min(200, Math.max(5, Math.round(n)));
-    await ctx.db.patch("campaigns", campaignId, { gridCells: c(cols), gridRows: c(rows) });
   },
 });
 
@@ -119,10 +162,13 @@ export const remove = mutation({
   handler: async (ctx, { campaignId, confirmName }) => {
     await requireMember(ctx, campaignId, "dm");
     const campaign = (await ctx.db.get("campaigns", campaignId))!;
-    if (confirmName.trim() !== campaign.name) throw new ConvexError("Type the campaign's name exactly to delete it");
+    if (confirmName.trim() !== campaign.name)
+      throw new ConvexError("Type the campaign's name exactly to delete it");
     const members = await ctx.db
       .query("members")
-      .withIndex("by_campaignId_and_userId", (q) => q.eq("campaignId", campaignId))
+      .withIndex("by_campaignId_and_userId", (q) =>
+        q.eq("campaignId", campaignId),
+      )
       .take(500);
     for (const m of members) await ctx.db.delete("members", m._id);
     await ctx.db.delete("campaigns", campaignId);
@@ -136,19 +182,41 @@ export const purge = internalMutation({
   args: { campaignId: v.id("campaigns") },
   handler: async (ctx, { campaignId }) => {
     let left = false;
-    for (const table of ["messages", "tokens", "images", "characters", "drawings"] as const) {
+    for (const table of [
+      "messages",
+      "tokens",
+      "images",
+      "characters",
+      "drawings",
+      "fog",
+      "pings",
+      "stages",
+      "library",
+    ] as const) {
       const rows = await ctx.db
         .query(table)
         .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
         .take(BATCH);
       for (const row of rows) {
-        if ("storageId" in row) await ctx.storage.delete(row.storageId);
-        if ("imageId" in row && row.imageId) await ctx.storage.delete(row.imageId);
+        // Files belong to the library; placed images only point at them.
+        if (table === "library" && "storageId" in row)
+          await ctx.storage.delete(row.storageId);
+        if ("imageId" in row && row.imageId)
+          await ctx.storage.delete(row.imageId);
         await ctx.db.delete(table, row._id);
       }
       if (rows.length === BATCH) left = true;
     }
-    if (left) await ctx.scheduler.runAfter(0, internal.campaigns.purge, { campaignId });
+    const steps = await ctx.db
+      .query("history")
+      .withIndex("by_campaignId_and_gm_and_undone", (q) =>
+        q.eq("campaignId", campaignId),
+      )
+      .take(BATCH);
+    for (const h of steps) await ctx.db.delete("history", h._id);
+    if (steps.length === BATCH) left = true;
+    if (left)
+      await ctx.scheduler.runAfter(0, internal.campaigns.purge, { campaignId });
   },
 });
 
@@ -161,7 +229,9 @@ export const kick = mutation({
     if (userId === me.userId) throw new ConvexError("You can't kick yourself");
     const member = await ctx.db
       .query("members")
-      .withIndex("by_campaignId_and_userId", (q) => q.eq("campaignId", campaignId).eq("userId", userId))
+      .withIndex("by_campaignId_and_userId", (q) =>
+        q.eq("campaignId", campaignId).eq("userId", userId),
+      )
       .unique();
     if (!member) throw new ConvexError("That player already left");
     await ctx.db.delete("members", member._id);
@@ -171,6 +241,8 @@ export const kick = mutation({
       .take(200);
     for (const c of characters)
       if (c.controllers.includes(userId))
-        await ctx.db.patch("characters", c._id, { controllers: c.controllers.filter((id) => id !== userId) });
+        await ctx.db.patch("characters", c._id, {
+          controllers: c.controllers.filter((id) => id !== userId),
+        });
   },
 });

@@ -7,8 +7,8 @@ import type { Doc, Id } from "../convex/_generated/dataModel";
 const PING_MS = 2600;
 
 // Pings that arrive while the table is open; ones already there on load never play.
-export function usePings(campaignId: Id<"campaigns">) {
-  const pings = useQuery(api.pings.recent, { campaignId });
+export function usePings(stageId: Id<"stages">) {
+  const pings = useQuery(api.pings.recent, { stageId });
   const seen = useRef<Set<string> | null>(null);
   const [live, setLive] = useState<Doc<"pings">[]>([]);
   useEffect(() => {
@@ -68,11 +68,13 @@ export type MenuSpot = { left: number; top: number; x: number; y: number }; // s
 
 export function BoardMenu({
   campaignId,
+  stageId,
   isDm,
   spot,
   onClose,
 }: {
   campaignId: Id<"campaigns">;
+  stageId: Id<"stages">;
   isDm: boolean;
   spot: MenuSpot;
   onClose: () => void;
@@ -135,7 +137,7 @@ export function BoardMenu({
         className="hud min-w-48 rounded-[12px] border border-line bg-card p-1.5 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
       >
         {item("Ping everyone", Radio, true, () =>
-          ping({ campaignId, x: spot.x, y: spot.y }),
+          ping({ stageId, x: spot.x, y: spot.y }),
         )}
         {item(isDm ? "Undo GM" : "Undo", Undo2, !!status?.undo, () =>
           undo({ campaignId, scope: "mine" }),
