@@ -86,6 +86,14 @@ img {
   animation: none !important;
 }
 
+/* Status marker panel opens out of its round button. */
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
+  }
+}
+
 /* Map ping: rings that grow and fade. */
 @keyframes ping-ring {
   0% {

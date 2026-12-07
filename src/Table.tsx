@@ -42,6 +42,7 @@ import { Button } from "./ui";
 import { errorText } from "./errors";
 import { CHARACTER_DRAG, Characters } from "./Characters";
 import { TokenDisc, type TokenFrame } from "./TokenFrame";
+import { MarkerBadges, MarkerPicker } from "./Markers";
 import { SettingsPanel } from "./SettingsPanel";
 import { setSettings, useSettings } from "./settings";
 import { cropEdge, FULL, type Crop, type Edge } from "./crop";
@@ -891,6 +892,8 @@ function Board({
     layer === "gm" ? !!hidden : layer === "tokens" ? !hidden : false;
   const meId = campaign.me.userId;
   const removeToken = useMutation(api.tokens.remove);
+  const toggleMarker = useMutation(api.tokens.toggleMarker);
+  const clearMarkers = useMutation(api.tokens.clearMarkers);
   const canControl = (t: Token) =>
     isDm || t.ownerId === meId || t.controllers.includes(meId);
   const selectedIds = selected?.kind === "tokens" ? selected.ids : [];
@@ -962,6 +965,8 @@ function Board({
   useEffect(() => {
     const el = ref.current!;
     const onWheel = (e: WheelEvent) => {
+      // Scrollable panels on the board (status markers) scroll instead of zooming.
+      if ((e.target as Element).closest("[data-wheel-scroll]")) return;
       e.preventDefault();
       const r = el.getBoundingClientRect();
       setView((v) =>
@@ -1899,6 +1904,7 @@ function Board({
                 selected={isSel}
                 className="size-full"
               />
+              <MarkerBadges markers={t.markers ?? []} px={px} />
               <span
                 className={`pointer-events-none absolute top-full mt-1 rounded-[6px] bg-deep/90 px-2 py-0.5 text-[16px] whitespace-nowrap transition-opacity ${isSel || d || t.showName ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
               >
@@ -1911,6 +1917,16 @@ function Board({
                   className="absolute -top-1 -right-1 size-3.5 cursor-grab rounded-full border-2 border-deep bg-[#3b82f6] active:cursor-grabbing"
                   style={{ scale: 1 / view.s }}
                   onPointerDown={(e) => tokenRotate(e, t)}
+                />
+              )}
+              {mine && isSel && selectedIds.length === 1 && !d && (
+                <MarkerPicker
+                  markers={t.markers ?? []}
+                  scale={view.s}
+                  onToggle={(marker) =>
+                    void toggleMarker({ tokenId: t._id, marker })
+                  }
+                  onClear={() => void clearMarkers({ tokenId: t._id })}
                 />
               )}
               {isDm && isSel && selectedIds.length === 1 && (

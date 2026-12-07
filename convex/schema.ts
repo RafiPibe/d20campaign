@@ -96,6 +96,7 @@ export default defineSchema({
     size: v.optional(v.number()), // width/height in grid squares, default 1; only the DM changes it
     rotation: v.optional(v.number()), // degrees, 0..359; whoever controls the token can turn it
     characterId: v.optional(v.id("characters")), // dropped from the character list: picture, name, controllers come from it
+    markers: v.optional(v.array(v.string())), // status markers: condition ids (src/markers.ts) and colour ids
   })
     .index("by_campaignId", ["campaignId"])
     .index("by_stageId", ["stageId"]),

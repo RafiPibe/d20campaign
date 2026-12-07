@@ -244,3 +244,32 @@ export const rotate = mutation({
     await rec.commit(token.campaignId, me);
   },
 });
+
+// Status markers (conditions, colour dots). Toggled server side so quick clicks never undo each other.
+export const toggleMarker = mutation({
+  args: { tokenId: v.id("tokens"), marker: v.string() },
+  handler: async (ctx, { tokenId, marker }) => {
+    const { token, me } = await loadOwned(ctx, tokenId);
+    if (!/^[a-z-]{1,32}$/.test(marker)) throw new ConvexError("Bad marker");
+    const markers = token.markers ?? [];
+    const next = markers.includes(marker)
+      ? markers.filter((m) => m !== marker)
+      : [...markers, marker].slice(0, 64);
+    const rec = recorder(ctx);
+    await rec.touch("tokens", tokenId);
+    await ctx.db.patch("tokens", tokenId, { markers: next });
+    await rec.commit(token.campaignId, me);
+  },
+});
+
+export const clearMarkers = mutation({
+  args: { tokenId: v.id("tokens") },
+  handler: async (ctx, { tokenId }) => {
+    const { token, me } = await loadOwned(ctx, tokenId);
+    if (!token.markers?.length) return;
+    const rec = recorder(ctx);
+    await rec.touch("tokens", tokenId);
+    await ctx.db.patch("tokens", tokenId, { markers: [] });
+    await rec.commit(token.campaignId, me);
+  },
+});
