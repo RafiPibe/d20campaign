@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { drawPath, thin } from "../src/draw.ts";
+import { drawPath, textBox, thin } from "../src/draw.ts";
 
 test("thin drops points closer than the minimum but keeps the ends", () => {
   assert.deepEqual(thin([0, 0, 1, 0, 2, 0, 10, 0, 11, 0], 5), [0, 0, 10, 0, 11, 0]);
@@ -18,4 +18,12 @@ import { bounds } from "../src/draw.ts";
 
 test("bounds cover every point plus half the stroke", () => {
   assert.deepEqual(bounds([10, 20, 50, 5, 30, 40], 4), { l: 8, t: 3, r: 52, b: 42 });
+});
+
+test("textBox covers every line, top-left anchored", () => {
+  const b = textBox({ text: "ab\nabcd", width: 10, color: "#ffffff" }, 5, 7);
+  assert.equal(b.l, 5);
+  assert.equal(b.t, 7);
+  assert.equal(b.r, 5 + 10 * 0.6 * 4); // no canvas in node: width guessed from the longest line
+  assert.equal(b.b, 7 + 2 * 10 * 1.2);
 });

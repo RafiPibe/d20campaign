@@ -7,6 +7,7 @@ import { recorder } from "./history";
 const MAX_DRAWINGS = 500;
 const MAX_COORDS = 4000;
 const HEX = /^#[0-9a-f]{6}$/i;
+const FONTS = ["sans", "serif", "cinzel", "mono"]; // keep in step with src/TextTool.tsx
 
 export const list = query({
   args: { stageId: v.id("stages") },
@@ -31,16 +32,21 @@ export const add = mutation({
       v.literal("line"),
       v.literal("rect"),
       v.literal("ellipse"),
+      v.literal("text"),
     ),
     points: v.array(v.number()),
     color: v.string(),
     fill: v.optional(v.string()),
     width: v.number(),
     hidden: v.optional(v.boolean()),
+    text: v.optional(v.string()),
+    font: v.optional(v.string()),
+    bold: v.optional(v.boolean()),
+    italic: v.optional(v.boolean()),
   },
   handler: async (
     ctx,
-    { stageId, kind, points, color, fill, width, hidden },
+    { stageId, kind, points, color, fill, width, hidden, ...type },
   ) => {
     const { stage, me } = await requireStage(ctx, stageId);
     const campaignId = stage.campaignId;
@@ -53,6 +59,12 @@ export const add = mutation({
       throw new ConvexError("That drawing is too long");
     if (!HEX.test(color) || (fill !== undefined && !HEX.test(fill)))
       throw new ConvexError("Pick a colour");
+    const isText = kind === "text";
+    const text = type.text?.trim();
+    if (isText && (!text || text.length > 1000 || points.length !== 2))
+      throw new ConvexError("Text must be 1 to 1000 characters");
+    if (isText && type.font !== undefined && !FONTS.includes(type.font))
+      throw new ConvexError("Unknown font");
     const count = (
       await ctx.db
         .query("drawings")
@@ -71,7 +83,13 @@ export const add = mutation({
       points: points.map((n) => Math.round(n * 10) / 10),
       color,
       fill,
-      width: Math.min(50, Math.max(1, width)),
+      width: Math.min(isText ? 200 : 50, Math.max(1, width)),
+      ...(isText && {
+        text,
+        font: type.font,
+        bold: type.bold || undefined,
+        italic: type.italic || undefined,
+      }),
       hidden: me.role === "dm" && hidden ? true : undefined, // only the DM draws on the GM layer
     });
     const rec = recorder(ctx);

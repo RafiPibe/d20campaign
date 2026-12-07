@@ -22,6 +22,12 @@ export type Settings = {
   drawColor: string;
   drawFill: string; // "" = no fill
   drawWidth: number;
+  textColor: string;
+  textOutline: string; // "" = no outline
+  textFont: "sans" | "serif" | "cinzel" | "mono";
+  textSize: number;
+  textBold: boolean;
+  textItalic: boolean;
   imageSnap: boolean;
   fogHide: boolean; // fog tool: hide (default) or reveal. Renamed from fogReveal so the new default applies to everyone
   fogShape: "free" | "rect" | "ellipse";
@@ -47,6 +53,12 @@ const DEFAULTS: Settings = {
   drawColor: "#e5484d",
   drawFill: "",
   drawWidth: 6,
+  textColor: "#efe9de",
+  textOutline: "#12110f",
+  textFont: "sans",
+  textSize: 26,
+  textBold: false,
+  textItalic: false,
   imageSnap: true,
   fogHide: true,
   fogShape: "free",

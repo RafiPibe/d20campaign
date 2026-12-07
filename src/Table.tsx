@@ -30,6 +30,7 @@ import {
   Magnet,
   CloudFog,
   FolderOpen,
+  Type,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
@@ -57,10 +58,11 @@ import { cumulativeSquares, FT_PER_SQ } from "./measure";
 import { MeasureOverlay, MeasurePanel, type Measurement } from "./MeasureTool";
 import { snapPoint } from "./shapes";
 import { DrawPanel } from "./DrawTool";
+import { TextEntry, TextPanel, TextShape } from "./TextTool";
 import { StageBrowser, type BrowserTab } from "./Stages";
 import { FogEditor, FogPanel } from "./FogTool";
 import { BoardMenu, PingRings, usePings, type MenuSpot } from "./BoardMenu";
-import { bounds, drawPath, thin, type DrawKind } from "./draw";
+import { bounds, drawPath, textBox, thin, type DrawKind } from "./draw";
 import { fogPath, rectPoints, type FogKind } from "./fogShape";
 
 const CELL = 70; // px per grid square at zoom 1
@@ -114,7 +116,7 @@ export function Table({
   const online =
     presence && new Set(presence.filter((p) => p.online).map((p) => p.userId));
   const [panel, setPanel] = useState<
-    "dice" | "measure" | "draw" | "fog" | null
+    "dice" | "measure" | "draw" | "text" | "fog" | null
   >(null);
   const [view, setView] = useState({ x: 48, y: 48, s: 0.8 });
   const [side, setSide] = useState<"chat" | "characters" | "settings">("chat");
@@ -157,8 +159,8 @@ export function Table({
     if (next !== "gm" && tool === "fog") setTool("select");
     if (next !== "gm" && panel === "fog") setPanel(null);
     if (next === "map") {
-      if (tool === "draw") setTool("select");
-      if (panel === "draw") setPanel(null);
+      if (tool === "draw" || tool === "text") setTool("select");
+      if (panel === "draw" || panel === "text") setPanel(null);
     }
   };
   // Puts a library picture on a stage: big maps fill the board width from its top-left,
@@ -268,6 +270,22 @@ export function Table({
           }}
         >
           <Brush size={18} strokeWidth={1.5} />
+        </RailButton>
+        <RailButton
+          label="Write text on the map"
+          active={tool === "text"}
+          onClick={() => {
+            if (tool === "text") {
+              setTool("select");
+              if (panel === "text") setPanel(null);
+              return;
+            }
+            if (layer === "map") setLayer("tokens");
+            setTool("text");
+            setPanel("text");
+          }}
+        >
+          <Type size={18} strokeWidth={1.5} />
         </RailButton>
         {isDm && (
           <RailButton
@@ -405,6 +423,11 @@ export function Table({
         {panel === "draw" && stage && (
           <Popover onClose={() => setPanel(null)}>
             <DrawPanel stageId={stage._id} isDm={isDm} onGm={layer === "gm"} />
+          </Popover>
+        )}
+        {panel === "text" && (
+          <Popover onClose={() => setPanel(null)} className="w-auto">
+            <TextPanel isDm={isDm} onGm={layer === "gm"} />
           </Popover>
         )}
         {panel === "fog" && stage && (
@@ -605,7 +628,7 @@ type Token = Doc<"tokens"> & {
   frame?: TokenFrame;
   imageUrl: string | null;
 };
-type Tool = "select" | "pan" | "measure" | "draw" | "fog";
+type Tool = "select" | "pan" | "measure" | "draw" | "text" | "fog";
 type Layer = "map" | "gm" | "tokens";
 type Selection =
   | { kind: "tokens"; ids: Id<"tokens">[]; drawings?: Id<"drawings">[] }
@@ -857,6 +880,18 @@ function Board({
   const [ink, setInk] = useState<{ kind: DrawKind; points: number[] } | null>(
     null,
   );
+  // Text being typed: where it goes and what's written so far. The ref lets Enter,
+  // blur and the next click all finish it without placing it twice.
+  const [typing, setTyping] = useState<{
+    x: number;
+    y: number;
+    text: string;
+  } | null>(null);
+  const typingRef = useRef(typing);
+  const setTypingBoth = (t: typeof typing) => {
+    typingRef.current = t;
+    setTyping(t);
+  };
   const [lingering, setLingering] = useState<Measurement | null>(null);
   // Hand cursor only while it means something: Hand tool, Space held, or mid-pan.
   const [spaceHeld, setSpaceHeld] = useState(false);
@@ -1026,6 +1061,7 @@ function Board({
     if (e.button !== 0) return;
     if (tool === "measure") return measureStart(e);
     if (tool === "draw") return drawStart(e);
+    if (tool === "text") return textStart(e);
     if (tool === "fog") return fogStart(e);
     // On the Map layer, clicking empty space deselects and dragging pans (no dead marquee).
     if (layer === "map") {
@@ -1067,7 +1103,10 @@ function Board({
         .map((tk) => tk._id);
       const hitDrawings = (drawings ?? [])
         .filter((d) => {
-          const bx = bounds(d.points, d.width);
+          const bx =
+            d.kind === "text" && d.text
+              ? textBox({ ...d, text: d.text }, d.points[0], d.points[1])
+              : bounds(d.points, d.width);
           return (
             canDeleteDrawing(d) &&
             onLayer(d.hidden) &&
@@ -1155,6 +1194,32 @@ function Board({
     };
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", end);
+  };
+
+  const finishText = () => {
+    const t = typingRef.current;
+    setTypingBoth(null);
+    if (!t?.text.trim()) return;
+    void addDrawing({
+      stageId,
+      hidden: layer === "gm",
+      kind: "text",
+      points: [t.x, t.y],
+      text: t.text,
+      color: settings.textColor,
+      fill: settings.textOutline || undefined,
+      width: settings.textSize,
+      font: settings.textFont,
+      bold: settings.textBold,
+      italic: settings.textItalic,
+    });
+  };
+  // Click the map to start writing; clicking again while writing places the text instead.
+  const textStart = (e: React.PointerEvent) => {
+    e.preventDefault(); // no mouse-down focus change, so the new text box keeps focus
+    if (typingRef.current) return finishText();
+    const a = toBoard(e.clientX, e.clientY);
+    setTypingBoth({ x: a.x, y: a.y - settings.textSize * 0.6, text: "" });
   };
 
   const measureStart = (e: React.PointerEvent) => {
@@ -1600,6 +1665,7 @@ function Board({
     "absolute -right-2 -bottom-2 size-4 cursor-nwse-resize rounded-[4px] border-2 border-deep bg-accent";
 
   const renderDrawing = (d: Doc<"drawings">) => {
+    if (d.kind === "text") return renderText(d);
     const path = drawPath(d.kind, d.points);
     const mineToDelete = canDeleteDrawing(d);
     const isSel = selectedDrawings.includes(d._id);
@@ -1654,6 +1720,55 @@ function Board({
     );
   };
 
+  const renderText = (d: Doc<"drawings">) => {
+    if (!d.text) return null;
+    const t = { ...d, text: d.text };
+    const [x, y] = d.points;
+    const box = textBox(t, x, y);
+    const moving = drag?.ids.includes(d._id) ? drag : null;
+    const off = moving
+      ? moving.snap
+        ? [
+            Math.round(moving.dx / CELL) * CELL,
+            Math.round(moving.dy / CELL) * CELL,
+          ]
+        : [moving.dx, moving.dy]
+      : null;
+    const pad = 4 / view.s;
+    return (
+      <g
+        key={d._id}
+        transform={off ? `translate(${off[0]} ${off[1]})` : undefined}
+        opacity={d.hidden ? 0.5 : undefined}
+      >
+        {selectedDrawings.includes(d._id) && (
+          <rect
+            x={box.l - pad}
+            y={box.t - pad}
+            width={box.r - box.l + pad * 2}
+            height={box.b - box.t + pad * 2}
+            fill="none"
+            stroke="#3b82f6"
+            strokeWidth={2 / view.s}
+            rx={4 / view.s}
+          />
+        )}
+        <TextShape t={t} x={x} y={y} />
+        {canDeleteDrawing(d) && tool === "select" && onLayer(d.hidden) && (
+          <rect
+            x={box.l}
+            y={box.t}
+            width={box.r - box.l}
+            height={box.b - box.t}
+            fill="transparent"
+            className="pointer-events-auto cursor-pointer"
+            onPointerDown={(e) => drawingDown(e, d._id)}
+          />
+        )}
+      </g>
+    );
+  };
+
   const renderInk = (gm: boolean) =>
     ink && (layer === "gm") === gm ? (
       <path
@@ -1674,7 +1789,7 @@ function Board({
   return (
     <div
       ref={ref}
-      className={`absolute inset-0 touch-none overflow-hidden bg-page select-none ${panning ? "cursor-grabbing" : tool === "pan" || spaceHeld ? "cursor-grab" : tool === "measure" || tool === "draw" || tool === "fog" ? "cursor-crosshair" : "cursor-default"}`}
+      className={`absolute inset-0 touch-none overflow-hidden bg-page select-none ${panning ? "cursor-grabbing" : tool === "pan" || spaceHeld ? "cursor-grab" : tool === "measure" || tool === "draw" || tool === "fog" ? "cursor-crosshair" : tool === "text" ? "cursor-text" : "cursor-default"}`}
       onPointerDown={boardDown}
       onContextMenu={(e) => e.preventDefault()}
       // Middle-click would start the browser's auto-scroll instead of panning.
@@ -1792,6 +1907,16 @@ function Board({
           {drawings?.filter((d) => !d.hidden).map(renderDrawing)}
           {renderInk(false)}
         </svg>
+        {typing && (
+          <TextEntry
+            x={typing.x}
+            y={typing.y}
+            value={typing.text}
+            onChange={(text) => setTypingBoth({ ...typing, text })}
+            onDone={finishText}
+            onCancel={() => setTypingBoth(null)}
+          />
+        )}
         <PingRings pings={pings} scale={view.s} />
         {/* Fog of war: opaque for players, dimmed for the DM. Above tokens; a token being dragged (z-20) shows through. */}
         {/* The DM also sees it while using the fog tool, to prepare before switching it on. */}
@@ -2472,9 +2597,11 @@ function TokenActions({
 function Popover({
   children,
   onClose,
+  className = "w-72",
 }: {
   children: React.ReactNode;
   onClose: () => void;
+  className?: string;
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -2482,7 +2609,9 @@ function Popover({
     return () => removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="hud absolute top-3 left-3 z-30 w-72 rounded-[14px] border border-line bg-card p-4 shadow-[0_8px_24px_rgba(0,0,0,0.4)] motion-safe:animate-[rise_200ms_var(--ease-out)]">
+    <div
+      className={`hud absolute top-3 left-3 z-30 ${className} rounded-[14px] border border-line bg-card p-4 shadow-[0_8px_24px_rgba(0,0,0,0.4)] motion-safe:animate-[rise_200ms_var(--ease-out)]`}
+    >
       {children}
     </div>
   );

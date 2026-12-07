@@ -137,11 +137,16 @@ export default defineSchema({
       v.literal("line"),
       v.literal("rect"),
       v.literal("ellipse"),
+      v.literal("text"),
     ),
-    points: v.array(v.number()), // flat [x0, y0, x1, y1, ...] in board pixels
+    points: v.array(v.number()), // flat [x0, y0, x1, y1, ...] in board pixels; text: its top-left
     color: v.string(),
-    fill: v.optional(v.string()),
-    width: v.number(),
+    fill: v.optional(v.string()), // text: outline colour
+    width: v.number(), // text: font size in board pixels
+    text: v.optional(v.string()),
+    font: v.optional(v.string()), // text: id from FONTS in src/TextTool.tsx
+    bold: v.optional(v.boolean()),
+    italic: v.optional(v.boolean()),
     hidden: v.optional(v.boolean()), // on the GM layer: only the DM sees it
   })
     .index("by_campaignId", ["campaignId"])

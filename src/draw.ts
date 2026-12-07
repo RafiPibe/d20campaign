@@ -11,8 +11,10 @@ export function thin(points: number[], min: number): number[] {
     const dy = points[i + 1] - out[out.length - 1];
     if (dx * dx + dy * dy >= min * min) out.push(points[i], points[i + 1]);
   }
-  const lx = points[points.length - 2], ly = points[points.length - 1];
-  if (out[out.length - 2] !== lx || out[out.length - 1] !== ly) out.push(lx, ly); // always end where the pen lifted
+  const lx = points[points.length - 2],
+    ly = points[points.length - 1];
+  if (out[out.length - 2] !== lx || out[out.length - 1] !== ly)
+    out.push(lx, ly); // always end where the pen lifted
   return out.slice(0, MAX_COORDS);
 }
 
@@ -27,9 +29,12 @@ export function drawPath(kind: DrawKind, p: number[]): string {
   const [x0, y0] = [p[0], p[1]];
   const [x1, y1] = [p[p.length - 2], p[p.length - 1]];
   if (kind === "line") return `M ${n(x0)} ${n(y0)} L ${n(x1)} ${n(y1)}`;
-  if (kind === "rect") return `M ${n(x0)} ${n(y0)} H ${n(x1)} V ${n(y1)} H ${n(x0)} Z`;
-  const rx = Math.abs(x1 - x0) / 2, ry = Math.abs(y1 - y0) / 2;
-  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  if (kind === "rect")
+    return `M ${n(x0)} ${n(y0)} H ${n(x1)} V ${n(y1)} H ${n(x0)} Z`;
+  const rx = Math.abs(x1 - x0) / 2,
+    ry = Math.abs(y1 - y0) / 2;
+  const cx = (x0 + x1) / 2,
+    cy = (y0 + y1) / 2;
   return `M ${n(cx - rx)} ${n(cy)} A ${n(rx)} ${n(ry)} 0 1 0 ${n(cx + rx)} ${n(cy)} A ${n(rx)} ${n(ry)} 0 1 0 ${n(cx - rx)} ${n(cy)} Z`;
 }
 
@@ -44,4 +49,46 @@ export function bounds(p: number[], width: number) {
   }
   const h = width / 2;
   return { l: l - h, t: t - h, r: r + h, b: b + h };
+}
+
+// Ids are stored on drawings; convex/drawings.ts checks against the same list.
+export const FONTS = {
+  sans: { label: "Instrument Sans", family: '"Instrument Sans", sans-serif' },
+  serif: { label: "Instrument Serif", family: '"Instrument Serif", serif' },
+  cinzel: { label: "Cinzel", family: "Cinzel, serif" },
+  mono: { label: "Monospace", family: "ui-monospace, Menlo, monospace" },
+} as const;
+export const LINE = 1.2; // line height, as a share of the font size
+
+export type TextStyle = {
+  text: string;
+  width: number; // font size
+  font?: string;
+  bold?: boolean;
+  italic?: boolean;
+  color: string;
+  fill?: string; // outline
+};
+
+export const family = (font?: string) =>
+  (FONTS[font as keyof typeof FONTS] ?? FONTS.sans).family;
+
+let measurer: CanvasRenderingContext2D | null = null;
+/** Box a text drawing covers, in board pixels, for selecting and hit-testing. */
+export function textBox(t: TextStyle, x: number, y: number) {
+  if (typeof document !== "undefined")
+    measurer ??= document.createElement("canvas").getContext("2d");
+  const lines = t.text.split("\n");
+  let w = t.width * 0.6 * Math.max(...lines.map((l) => l.length)); // no canvas: rough guess
+  if (measurer) {
+    measurer.font = `${t.italic ? "italic " : ""}${t.bold ? 700 : 400} ${t.width}px ${family(t.font)}`;
+    w = Math.max(...lines.map((l) => measurer!.measureText(l).width));
+  }
+  const pad = t.fill ? t.width * 0.08 : 0;
+  return {
+    l: x - pad,
+    t: y - pad,
+    r: x + w + pad,
+    b: y + lines.length * t.width * LINE + pad,
+  };
 }
