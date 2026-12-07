@@ -219,6 +219,18 @@ export default defineSchema({
   })
     .index("by_campaignId", ["campaignId"])
     .index("by_stageId", ["stageId"]),
+  // Spell effects (breath, beam, rocket, burn, glow): played once on every screen, like pings.
+  effects: defineTable({
+    campaignId: v.id("campaigns"),
+    stageId: v.id("stages"),
+    userId: v.id("users"),
+    kind: v.string(), // id from EFFECT_KINDS in convex/effectTypes.ts
+    element: v.string(), // id from ELEMENTS there
+    points: v.array(v.number()), // board px: [x, y] for held effects, [x0, y0, x1, y1] for aimed ones
+    ended: v.optional(v.boolean()), // held effects: set when the mouse is let go
+  })
+    .index("by_campaignId", ["campaignId"])
+    .index("by_stageId", ["stageId"]),
   messages: defineTable({
     campaignId: v.id("campaigns"),
     userId: v.id("users"),

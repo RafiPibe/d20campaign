@@ -84,7 +84,13 @@ export const remove = mutation({
       throw new ConvexError(
         "Players are on this scene. Move them to another one first",
       );
-    for (const table of ["tokens", "drawings", "fog", "pings"] as const) {
+    for (const table of [
+      "tokens",
+      "drawings",
+      "fog",
+      "pings",
+      "effects",
+    ] as const) {
       const rows = await ctx.db
         .query(table)
         .withIndex("by_stageId", (q) => q.eq("stageId", stageId))

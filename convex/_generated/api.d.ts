@@ -14,6 +14,8 @@ import type * as campaigns from "../campaigns.js";
 import type * as characters from "../characters.js";
 import type * as dice from "../dice.js";
 import type * as drawings from "../drawings.js";
+import type * as effectTypes from "../effectTypes.js";
+import type * as effects from "../effects.js";
 import type * as fog from "../fog.js";
 import type * as history from "../history.js";
 import type * as images from "../images.js";
@@ -43,6 +45,8 @@ declare const fullApi: ApiFromModules<{
   characters: typeof characters;
   dice: typeof dice;
   drawings: typeof drawings;
+  effectTypes: typeof effectTypes;
+  effects: typeof effects;
   fog: typeof fog;
   history: typeof history;
   images: typeof images;

@@ -30,6 +30,7 @@ import {
   CloudFog,
   FolderOpen,
   Type,
+  WandSparkles,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
@@ -59,6 +60,9 @@ import { snapPoint } from "./shapes";
 import { DrawPanel } from "./DrawTool";
 import { TextEntry, TextPanel, TextShape } from "./TextTool";
 import { TurnOrder } from "./TurnOrder";
+import { EffectsLayer, EffectsPanel } from "./Effects";
+import { play as playFx, setAim } from "./fx";
+import { ELEMENTS, isHold } from "../convex/effectTypes";
 import { StageBrowser, type BrowserTab } from "./Stages";
 import { FogEditor, FogPanel } from "./FogTool";
 import { BoardMenu, PingRings, usePings, type MenuSpot } from "./BoardMenu";
@@ -146,7 +150,7 @@ export function Table({
   const online =
     presence && new Set(presence.filter((p) => p.online).map((p) => p.userId));
   const [panel, setPanel] = useState<
-    "dice" | "measure" | "draw" | "text" | "fog" | null
+    "dice" | "measure" | "draw" | "text" | "fx" | "fog" | null
   >(null);
   // Token picked in the turn order: the board rings it (and brings it into view).
   const [find, setFind] = useState<{ id: Id<"tokens">; at: number } | null>(
@@ -166,6 +170,33 @@ export function Table({
   const [tool, setTool] = useState<Tool>("select");
   // DM's working layer. Players always work on the token layer.
   const [layerPick, setLayer] = useState<Layer>("tokens");
+  // Cmd (Mac) / Ctrl (Windows) shortcuts for the tools. Ignored while typing.
+  // shortcut: browsers keep Cmd+T (new tab) and Cmd+M (minimise) for themselves on some systems.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+      const el = e.target as HTMLElement;
+      if (
+        el.isContentEditable ||
+        ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName)
+      )
+        return;
+      const next = (
+        { v: "select", p: "pan", f: "draw", t: "text", m: "measure" } as const
+      )[e.key.toLowerCase() as "v"];
+      if (!next) return;
+      e.preventDefault();
+      setTool(next);
+      setBrowser(null);
+      if (next === "select" || next === "pan") setPanel(null);
+      else {
+        if (next !== "measure") setLayer((l) => (l === "map" ? "tokens" : l));
+        setPanel(next);
+      }
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
   const mapArea = useRef<HTMLDivElement>(null);
   const { sideWidth, sideCollapsed } = useSettings();
   const [dragWidth, setDragWidth] = useState<number | null>(null);
@@ -330,6 +361,21 @@ export function Table({
         >
           <Type size={18} strokeWidth={1.5} />
         </RailButton>
+        <RailButton
+          label="Effects: breath, beam, rocket, burn, glow"
+          active={tool === "fx"}
+          onClick={() => {
+            if (tool === "fx") {
+              setTool("select");
+              if (panel === "fx") setPanel(null);
+              return;
+            }
+            setTool("fx");
+            setPanel("fx");
+          }}
+        >
+          <WandSparkles size={18} strokeWidth={1.5} />
+        </RailButton>
         {isDm && (
           <RailButton
             label="Fog of war (GM layer)"
@@ -467,6 +513,11 @@ export function Table({
         {panel === "draw" && stage && (
           <Popover onClose={() => setPanel(null)}>
             <DrawPanel stageId={stage._id} isDm={isDm} onGm={layer === "gm"} />
+          </Popover>
+        )}
+        {panel === "fx" && (
+          <Popover onClose={() => setPanel(null)} className="w-80">
+            <EffectsPanel />
           </Popover>
         )}
         {panel === "text" && (
@@ -677,7 +728,7 @@ type Token = Doc<"tokens"> & {
   frame?: TokenFrame;
   imageUrl: string | null;
 };
-type Tool = "select" | "pan" | "measure" | "draw" | "text" | "fog";
+type Tool = "select" | "pan" | "measure" | "draw" | "text" | "fx" | "fog";
 type Layer = "map" | "gm" | "tokens";
 type Selection =
   | { kind: "tokens"; ids: Id<"tokens">[]; drawings?: Id<"drawings">[] }
@@ -927,6 +978,8 @@ function Board({
           },
   );
   const addDrawing = useMutation(api.drawings.add);
+  const castFx = useMutation(api.effects.cast);
+  const endFx = useMutation(api.effects.end);
   const removeDrawing = useMutation(api.drawings.remove);
   const setDrawingsHidden = useMutation(api.drawings.setHidden);
   const moveDrawings = useMutation(api.drawings.move).withOptimisticUpdate(
@@ -1130,6 +1183,7 @@ function Board({
     if (tool === "measure") return measureStart(e);
     if (tool === "draw") return drawStart(e);
     if (tool === "text") return textStart(e);
+    if (tool === "fx") return fxStart(e);
     if (tool === "fog") return fogStart(e);
     // On the Map layer, clicking empty space deselects and dragging pans (no dead marquee).
     if (layer === "map") {
@@ -1288,6 +1342,42 @@ function Board({
     if (typingRef.current) return finishText();
     const a = toBoard(e.clientX, e.clientY);
     setTypingBoth({ x: a.x, y: a.y - settings.textSize * 0.6, text: "" });
+  };
+
+  // Effects: held kinds play while the button is down; aimed kinds drag from caster to target.
+  const fxStart = (e: React.PointerEvent) => {
+    const kind = settings.fxKind;
+    const element = settings.fxElement;
+    const el = ELEMENTS.find((x) => x.id === element) ?? ELEMENTS[0];
+    const a = toBoard(e.clientX, e.clientY);
+    const target = e.currentTarget as HTMLElement;
+    target.setPointerCapture(e.pointerId);
+    let b = a;
+    const fx = isHold(kind) ? playFx(kind, element, [a.x, a.y]) : null;
+    const id = fx
+      ? castFx({ stageId, kind, element, points: [a.x, a.y] })
+      : null;
+    if (!fx) setAim({ from: [a.x, a.y], to: [a.x, a.y], el });
+    const move = (m: PointerEvent) => {
+      b = toBoard(m.clientX, m.clientY);
+      if (!fx) setAim({ from: [a.x, a.y], to: [b.x, b.y], el });
+    };
+    const up = () => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", up);
+      if (fx) {
+        fx.ended = true;
+        void id!.then((effectId) => endFx({ effectId })).catch(() => {});
+        return;
+      }
+      setAim(null);
+      if (Math.hypot(b.x - a.x, b.y - a.y) < CELL / 2) return; // a click without a drag aims at nothing
+      const points = [a.x, a.y, b.x, b.y];
+      playFx(kind, element, points);
+      void castFx({ stageId, kind, element, points }).catch(() => {});
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", up);
   };
 
   const measureStart = (e: React.PointerEvent) => {
@@ -1869,7 +1959,7 @@ function Board({
   return (
     <div
       ref={ref}
-      className={`absolute inset-0 touch-none overflow-hidden bg-page select-none ${panning ? "cursor-grabbing" : tool === "pan" || spaceHeld ? "cursor-grab" : tool === "measure" || tool === "draw" || tool === "fog" ? "cursor-crosshair" : tool === "text" ? "cursor-text" : "cursor-default"}`}
+      className={`absolute inset-0 touch-none overflow-hidden bg-page select-none ${panning ? "cursor-grabbing" : tool === "pan" || spaceHeld ? "cursor-grab" : tool === "measure" || tool === "draw" || tool === "fog" || tool === "fx" ? "cursor-crosshair" : tool === "text" ? "cursor-text" : "cursor-default"}`}
       onPointerDown={boardDown}
       onContextMenu={(e) => e.preventDefault()}
       // Middle-click would start the browser's auto-scroll instead of panning.
@@ -1879,6 +1969,7 @@ function Board({
       }
       onDrop={onDrop}
     >
+      <EffectsLayer stageId={stageId} meId={meId} view={view} />
       {menu && (
         <BoardMenu
           campaignId={campaignId}

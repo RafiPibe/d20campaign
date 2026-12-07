@@ -201,6 +201,7 @@ export const purge = internalMutation({
       "drawings",
       "fog",
       "pings",
+      "effects",
       "turns",
       "stages",
       "library",
