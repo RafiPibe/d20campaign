@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CircleDot } from "lucide-react";
+import { CircleDot, X } from "lucide-react";
 import { MARKER_ICONS } from "./markerIcons";
 
 // Colour dots: free-form tags the table agrees on (team, "this one is the leader", ...).
@@ -57,6 +57,7 @@ const LABEL: Record<string, string> = Object.fromEntries([
   ...CONDITIONS,
   ...EFFECTS,
   ...COLORS.map((c) => [c.id, c.label]),
+  ["crossed", "Crossed out"],
 ]);
 
 function Glyph({ id, className }: { id: string; className?: string }) {
@@ -76,15 +77,35 @@ export function MarkerBadges({
   px: number;
 }) {
   const known = markers.filter((m) => MARKER_ICONS[m] || COLOR_HEX[m]);
-  if (!known.length) return null;
+  const crossed = markers.includes("crossed");
+  if (!known.length && !crossed) return null;
   const s = Math.max(12, Math.round(px * 0.26));
   const r = px * 0.4; // on the rim, so badges overlap the frame and not the face
   const step = (2 * Math.asin(Math.min(1, s / 2 / r)) * 180) / Math.PI + 4; // badge width as an angle, plus a gap
   return (
     <div
       className="pointer-events-none absolute inset-0"
-      title={known.map((m) => LABEL[m]).join(", ")}
+      title={markers
+        .map((m) => LABEL[m])
+        .filter(Boolean)
+        .join(", ")}
     >
+      {crossed && (
+        // Big red X over the whole token (down, dead, out of the fight).
+        <svg
+          viewBox="0 0 100 100"
+          className="absolute inset-0 size-full"
+          aria-hidden
+        >
+          <path
+            d="M14 14 86 86M86 14 14 86"
+            stroke="#d4493f"
+            strokeOpacity="0.85"
+            strokeWidth="9"
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
       {known.map((m, i) => {
         const a = ((-45 + i * step) * Math.PI) / 180;
         return (
@@ -213,6 +234,16 @@ export function MarkerPicker({
                       </button>
                     );
                   })}
+                  <button
+                    type="button"
+                    title="Cross out"
+                    aria-label="Cross out"
+                    aria-pressed={markers.includes("crossed")}
+                    onClick={() => onToggle("crossed")}
+                    className={`grid size-8 place-items-center rounded-[8px] border transition-colors ${markers.includes("crossed") ? "border-accent bg-raised" : "border-line bg-deep hover:border-line-strong"}`}
+                  >
+                    <X size={18} strokeWidth={2.5} color="#d4493f" />
+                  </button>
                 </div>
               )}
               {conditions.length > 0 && (
