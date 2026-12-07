@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx } from "./_generated/server";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { requireMember } from "./access";
 import { turnOrder } from "./turnOrder";
 
@@ -24,10 +24,27 @@ export const list = query({
       .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
       .take(MAX_TURNS);
     const visible = [];
+    const look = new Map<
+      string,
+      {
+        imageUrl: string | null;
+        frame?: Doc<"characters">["frame"];
+        color: string;
+      }
+    >();
     for (const r of rows) {
       const token = r.tokenId ? await ctx.db.get("tokens", r.tokenId) : null;
       if (me.role !== "dm" && token?.hidden) continue;
       visible.push(r);
+      // Portrait for the row, drawn like the token on the map.
+      const c = token?.characterId
+        ? await ctx.db.get("characters", token.characterId)
+        : null;
+      look.set(r._id, {
+        imageUrl: c?.imageId ? await ctx.storage.getUrl(c.imageId) : null,
+        frame: c ? (c.frame ?? "bronze") : undefined,
+        color: token?.color ?? "#8a847a",
+      });
     }
     // Ordered over every row, so a hidden current turn doesn't reshuffle what players see.
     const ordered = turnOrder(rows, campaign.currentTurn);
@@ -39,6 +56,7 @@ export const list = query({
         name: r.name,
         value: r.value ?? null,
         tokenId: r.tokenId ?? null,
+        ...look.get(r._id)!,
         canEdit: me.role === "dm" || r.userId === me.userId,
       })),
     };

@@ -1,7 +1,10 @@
 import { useMutation, useQuery } from "convex/react";
+import { useState } from "react";
 import { ChevronRight, X } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
+import { setSettings, useSettings } from "./settings";
+import { TokenDisc } from "./TokenFrame";
 import { Button } from "./ui";
 
 /** Turn order window: everyone sees it while it's open; the DM moves it along. */
@@ -17,7 +20,45 @@ export function TurnOrder({
   const remove = useMutation(api.turns.remove);
   const next = useMutation(api.turns.next);
   const end = useMutation(api.turns.end);
+  const saved = useSettings().turnPos;
+  const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
+  const pos = dragPos ?? saved;
   if (!turns) return null;
+
+  // Drag the header to move the window; where it lands is kept in this browser.
+  const dragStart = (e: React.PointerEvent<HTMLElement>) => {
+    if (e.button !== 0 || (e.target as Element).closest("button")) return;
+    const box = e.currentTarget.closest("[data-turns]")!;
+    const area = box.parentElement!.getBoundingClientRect();
+    const r = box.getBoundingClientRect();
+    const dx = e.clientX - r.left;
+    const dy = e.clientY - r.top;
+    let last = { x: r.left - area.left, y: r.top - area.top };
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    const move = (m: PointerEvent) => {
+      last = {
+        x: Math.round(
+          Math.min(
+            Math.max(0, m.clientX - area.left - dx),
+            area.width - r.width,
+          ),
+        ),
+        y: Math.round(
+          Math.min(Math.max(0, m.clientY - area.top - dy), area.height - 48),
+        ),
+      };
+      setDragPos(last);
+    };
+    const up = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      setSettings({ turnPos: last });
+      setDragPos(null);
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+  };
 
   const save = (turnId: Id<"turns">, raw: string, was: number | null) => {
     const value = raw.trim() === "" ? null : Number(raw);
@@ -26,88 +67,116 @@ export function TurnOrder({
   };
 
   return (
-    <section
-      aria-label="Turn order"
-      className="hud absolute top-3 right-14 z-30 flex w-64 flex-col rounded-[14px] border border-line bg-card/95 p-2 shadow-[0_8px_24px_rgba(0,0,0,0.4)] backdrop-blur-sm motion-safe:animate-[rise_200ms_var(--ease-out)]"
+    // Outer box holds the position in screen px; the .hud zoom sits inside it.
+    <div
+      data-turns
+      className={`absolute z-30 ${pos ? "" : "top-3 right-14"}`}
+      // Clamped so a smaller window never strands it off screen.
+      style={
+        pos
+          ? {
+              left: `clamp(0px, ${pos.x}px, calc(100% - 96px))`,
+              top: `clamp(0px, ${pos.y}px, calc(100% - 48px))`,
+            }
+          : undefined
+      }
       onPointerDown={(e) => e.stopPropagation()}
     >
-      <header className="flex h-8 items-center justify-between pr-1 pl-2">
-        <h2 className="text-[13px] font-medium">Turn order</h2>
-        {isDm && (
-          <button
-            type="button"
-            onClick={() => {
-              if (confirm("End the encounter and clear the turn order?"))
-                void end({ campaignId });
-            }}
-            className="rounded-[6px] px-2 text-[12px] text-fg3 transition-colors hover:text-fg"
-          >
-            End
-          </button>
-        )}
-      </header>
-      {turns.rows.length === 0 ? (
-        <p className="px-2 py-3 text-[13px] text-fg3">
-          Right-click a token and pick Add turn
-        </p>
-      ) : (
-        <ol className="flex max-h-[50vh] flex-col gap-0.5 overflow-y-auto">
-          {turns.rows.map((r) => {
-            const now = r._id === turns.current;
-            return (
-              <li
-                key={r._id}
-                className={`group flex h-9 items-center gap-2 rounded-[8px] pr-1 pl-2 ${now ? "bg-raised shadow-[inset_2px_0_0_var(--color-accent)]" : ""}`}
-              >
-                <span
-                  className={`min-w-0 flex-1 truncate text-[14px] ${now ? "font-medium text-fg" : "text-fg2"}`}
-                >
-                  {r.name}
-                </span>
-                {r.canEdit ? (
-                  <input
-                    key={r.value ?? "none"} // a change from someone else replaces what's shown
-                    defaultValue={r.value ?? ""}
-                    inputMode="numeric"
-                    aria-label={`${r.name} initiative`}
-                    placeholder="–"
-                    onBlur={(e) => save(r._id, e.target.value, r.value)}
-                    onKeyDown={(e) =>
-                      e.key === "Enter" && e.currentTarget.blur()
-                    }
-                    className="h-7 w-12 rounded-[6px] border border-line bg-deep text-center text-[14px] text-fg tabular-nums outline-none placeholder:text-fg3 focus:border-accent"
-                  />
-                ) : (
-                  <span className="w-12 text-center text-[14px] text-fg2 tabular-nums">
-                    {r.value ?? "–"}
-                  </span>
-                )}
-                {r.canEdit && (
-                  <button
-                    type="button"
-                    aria-label={`Remove ${r.name}`}
-                    onClick={() => void remove({ turnId: r._id })}
-                    className="grid size-6 place-items-center rounded-[6px] text-fg3 opacity-0 transition-opacity group-hover:opacity-100 hover:text-fg focus-visible:opacity-100"
-                  >
-                    <X size={14} strokeWidth={1.5} />
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-      )}
-      {isDm && turns.rows.length > 1 && (
-        <Button
-          variant="primary"
-          size="sm"
-          className="mt-2"
-          onClick={() => void next({ campaignId })}
+      <section
+        aria-label="Turn order"
+        className="hud flex w-64 flex-col rounded-[14px] border border-line bg-card/95 p-2 shadow-[0_8px_24px_rgba(0,0,0,0.4)] backdrop-blur-sm motion-safe:animate-[rise_200ms_var(--ease-out)]"
+      >
+        <header
+          onPointerDown={dragStart}
+          title="Drag to move"
+          className="flex h-8 cursor-grab touch-none items-center justify-between pr-1 pl-2 select-none active:cursor-grabbing"
         >
-          Next turn
-          <ChevronRight size={16} strokeWidth={1.5} />
-        </Button>
-      )}
-    </section>
+          <h2 className="text-[13px] font-medium">Turn order</h2>
+          {isDm && (
+            <button
+              type="button"
+              onClick={() => {
+                if (confirm("End the encounter and clear the turn order?"))
+                  void end({ campaignId });
+              }}
+              className="rounded-[6px] px-2 text-[12px] text-fg3 transition-colors hover:text-fg"
+            >
+              End
+            </button>
+          )}
+        </header>
+        {turns.rows.length === 0 ? (
+          <p className="px-2 py-3 text-[13px] text-fg3">
+            Right-click a token and pick Add turn
+          </p>
+        ) : (
+          <ol className="flex max-h-[50vh] flex-col gap-0.5 overflow-y-auto">
+            {turns.rows.map((r) => {
+              const now = r._id === turns.current;
+              return (
+                <li
+                  key={r._id}
+                  className={`group flex h-11 items-center gap-2 rounded-[8px] pr-1 pl-1.5 ${now ? "bg-raised" : ""}`}
+                >
+                  <TokenDisc
+                    frame={r.frame}
+                    imageUrl={r.imageUrl}
+                    label={r.name.slice(0, 1).toUpperCase()}
+                    fallbackColor={r.color}
+                    size={32}
+                    fontSize={13}
+                    className="shrink-0"
+                  />
+                  <span
+                    className={`min-w-0 flex-1 truncate text-[14px] ${now ? "font-medium text-fg" : "text-fg2"}`}
+                  >
+                    {r.name}
+                  </span>
+                  {r.canEdit ? (
+                    <input
+                      key={r.value ?? "none"} // a change from someone else replaces what's shown
+                      defaultValue={r.value ?? ""}
+                      inputMode="numeric"
+                      aria-label={`${r.name} initiative`}
+                      placeholder="–"
+                      onBlur={(e) => save(r._id, e.target.value, r.value)}
+                      onKeyDown={(e) =>
+                        e.key === "Enter" && e.currentTarget.blur()
+                      }
+                      className="h-8 w-12 rounded-[8px] border border-line bg-transparent text-center text-[14px] text-fg tabular-nums outline-none placeholder:text-fg3 focus:border-accent"
+                    />
+                  ) : (
+                    <span className="w-12 text-center text-[14px] text-fg2 tabular-nums">
+                      {r.value ?? "–"}
+                    </span>
+                  )}
+                  {r.canEdit && (
+                    <button
+                      type="button"
+                      aria-label={`Remove ${r.name}`}
+                      onClick={() => void remove({ turnId: r._id })}
+                      className="grid size-6 place-items-center rounded-[6px] text-fg3 opacity-0 transition-opacity group-hover:opacity-100 hover:text-fg focus-visible:opacity-100"
+                    >
+                      <X size={14} strokeWidth={1.5} />
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        )}
+        {isDm && turns.rows.length > 1 && (
+          <Button
+            variant="primary"
+            size="sm"
+            className="mt-2"
+            onClick={() => void next({ campaignId })}
+          >
+            Next turn
+            <ChevronRight size={16} strokeWidth={1.5} />
+          </Button>
+        )}
+      </section>
+    </div>
   );
 }
