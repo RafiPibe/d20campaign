@@ -79,6 +79,15 @@ export function Table({
   // The DM can look at any stage; players always see the one the DM bookmarked for them.
   const [stagePick, setStagePick] = useState<Id<"stages"> | null>(null);
   const [browser, setBrowser] = useState<BrowserTab | null>(null);
+  const [readyStage, setReadyStage] = useState<Id<"stages"> | null>(null);
+  // DM: fetch every stage's map picture in the background so switching stages is quick.
+  const thumbs =
+    campaign?.me.role === "dm"
+      ? campaign.stages.map((s) => s.thumb).join("|")
+      : "";
+  useEffect(() => {
+    for (const url of thumbs.split("|")) if (url) new Image().src = url;
+  }, [thumbs]);
   const addImage = useMutation(api.images.add);
   const stage = campaign && pickStage(campaign, stagePick);
   const stageId = stage?._id;
@@ -354,15 +363,16 @@ export function Table({
               tool={tool}
               layer={layer}
               onSwitchToTokens={() => setLayer("tokens")}
+              onReady={() => setReadyStage(stage._id)}
             />
           </div>
         )}
         {stage && (
-          // Remounts with each stage: covers the board while it loads, then fades out.
+          // Remounts with each stage: covers the board until its map has loaded, then fades out.
           <div
             key={`veil-${stage._id}`}
             aria-hidden
-            className="pointer-events-none absolute inset-0 z-[25] bg-page opacity-0 motion-safe:animate-[stage-veil_1100ms_ease-out]"
+            className={`pointer-events-none absolute inset-0 z-[25] bg-page transition-opacity duration-700 ease-out ${readyStage === stage._id ? "opacity-0" : "opacity-100"}`}
           />
         )}
         <DiceTray message={rolls.current} onDone={rolls.done} />
@@ -593,6 +603,7 @@ function Board({
   tool,
   layer,
   onSwitchToTokens,
+  onReady,
 }: {
   campaignId: Id<"campaigns">;
   stage: Stage;
@@ -604,10 +615,29 @@ function Board({
   tool: Tool;
   layer: Layer;
   onSwitchToTokens?: () => void;
+  onReady: () => void;
 }) {
   const stageId = stage._id;
   const tokens = useQuery(api.tokens.list, { stageId });
   const images = useQuery(api.images.list, { stageId });
+  // Tell the stage veil once the board's data is in and its map pictures are decoded,
+  // so the fade reveals a finished map. Gives up waiting after 5 s.
+  const announced = useRef(false);
+  useEffect(() => {
+    if (announced.current || !images || !tokens) return;
+    announced.current = true;
+    const decoded = images
+      .filter((i) => i.url)
+      .map((i) => {
+        const pic = new Image();
+        pic.src = i.url!;
+        return pic.decode().catch(() => {});
+      });
+    void Promise.race([
+      Promise.all(decoded),
+      new Promise((r) => setTimeout(r, 5000)),
+    ]).then(onReady);
+  }, [images, tokens, onReady]);
   const move = useMutation(api.tokens.move).withOptimisticUpdate(
     (store, { tokenId, x, y }) => {
       const list = store.getQuery(api.tokens.list, { stageId });

@@ -98,17 +98,6 @@ img {
   }
 }
 
-/* Switching stages: a dark veil holds while the new stage loads, then fades away. */
-@keyframes stage-veil {
-  0%,
-  30% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
 /* The players' bookmark drops onto the stage it moved to. */
 @keyframes bookmark-drop {
   0% {
