@@ -51,9 +51,9 @@ export function FogPanel({
           <button
             key={text}
             role="radio"
-            aria-checked={s.fogReveal === reveal}
-            onClick={() => setSettings({ fogReveal: reveal })}
-            className={`flex h-14 flex-col items-center justify-center gap-1 rounded-[10px] border text-[11px] transition-colors ${s.fogReveal === reveal ? "border-accent bg-raised text-fg" : "border-line text-fg2 hover:text-fg"}`}
+            aria-checked={s.fogHide !== reveal}
+            onClick={() => setSettings({ fogHide: !reveal })}
+            className={`flex h-14 flex-col items-center justify-center gap-1 rounded-[10px] border text-[11px] transition-colors ${s.fogHide !== reveal ? "border-accent bg-raised text-fg" : "border-line text-fg2 hover:text-fg"}`}
           >
             <Icon size={16} strokeWidth={1.5} />
             {text}
@@ -85,8 +85,8 @@ export function FogPanel({
         ))}
       </div>
       <p className="-mt-2 text-[12px] text-fg3">
-        Draw a shape to {s.fogReveal ? "reveal" : "hide"} an area. Click the
-        edge of a shape to drag its points or resize it.
+        Draw a shape to {s.fogHide ? "hide" : "reveal"} an area. Click the edge
+        of a shape to drag its points or resize it.
       </p>
       <div className="flex gap-2">
         <Button
@@ -110,11 +110,13 @@ export function FogPanel({
 }
 
 type FogShape = { _id: Id<"fog">; kind?: FogKind; points?: number[] };
+type Point = { x: number; y: number };
 
-// DM-only overlay in board pixels. Clicking a shape's edge selects it; then each point
-// can be dragged, and a polygon's corner square resizes it. Edges only, so drawing a new
-// shape inside an existing one still works.
+// DM-only overlay in board pixels. With the Fog tool a shape is picked by its edge, so a new
+// shape can still be drawn inside it; with Select it's picked anywhere inside and dragged to
+// move. Once selected, each point can be dragged, and a polygon's corner square resizes it.
 export function FogEditor({
+  byEdge,
   shapes,
   selected,
   scale,
@@ -123,11 +125,12 @@ export function FogEditor({
   onPreview,
   onCommit,
 }: {
+  byEdge: boolean;
   shapes: FogShape[];
   selected: Id<"fog"> | null;
   scale: number;
   onSelect: (id: Id<"fog">) => void;
-  toBoard: (clientX: number, clientY: number) => { x: number; y: number };
+  toBoard: (clientX: number, clientY: number) => Point;
   onPreview: (edit: { id: Id<"fog">; points: number[] } | null) => void;
   onCommit: (id: Id<"fog">, points: number[]) => void;
 }) {
@@ -136,22 +139,24 @@ export function FogEditor({
   const r = 6 / scale;
   const drag = (
     e: React.PointerEvent,
-    next: (b: { x: number; y: number }) => number[],
+    f: FogShape,
+    next: (at: Point, start: Point) => number[],
   ) => {
-    if (e.button !== 0 || !sel || !pts) return;
-    e.stopPropagation();
+    if (!f.points) return;
+    const from = f.points;
     const el = e.currentTarget;
     el.setPointerCapture(e.pointerId);
-    let out = pts;
+    const start = toBoard(e.clientX, e.clientY);
+    let out = from;
     const move = (m: PointerEvent) =>
       onPreview({
-        id: sel._id,
-        points: (out = next(toBoard(m.clientX, m.clientY))),
+        id: f._id,
+        points: (out = next(toBoard(m.clientX, m.clientY), start)),
       });
     const end = () => {
       el.removeEventListener("pointermove", move as EventListener);
       el.removeEventListener("pointerup", end);
-      if (out !== pts) onCommit(sel._id, out);
+      if (out !== from) onCommit(f._id, out);
       onPreview(null);
     };
     el.addEventListener("pointermove", move as EventListener);
@@ -159,69 +164,86 @@ export function FogEditor({
   };
   const box = pts && bounds(pts, 0);
   return (
-    <svg className="pointer-events-none absolute inset-0 z-[19] size-full overflow-visible">
-      {shapes.map(
-        (f) =>
-          f.points && (
-            <path
-              key={f._id}
-              d={fogPath(f.kind, f.points)}
-              fill="none"
-              stroke={
-                f._id === selected ? "var(--color-accent)" : "transparent"
-              }
-              strokeOpacity={0.5}
-              strokeWidth={14 / scale}
-              strokeLinejoin="round"
-              className="cursor-pointer"
-              style={{ pointerEvents: "stroke" }}
+    <>
+      {/* With Select it sits under tokens and GM drawings (z-3), so those stay clickable on top. */}
+      <svg
+        className={`pointer-events-none absolute inset-0 size-full overflow-visible ${byEdge ? "z-[19]" : "z-[3]"}`}
+      >
+        {shapes.map(
+          (f) =>
+            f.points && (
+              <path
+                key={f._id}
+                d={fogPath(f.kind, f.points)}
+                fill={byEdge ? "none" : "transparent"}
+                stroke={
+                  f._id === selected ? "var(--color-accent)" : "transparent"
+                }
+                strokeOpacity={0.6}
+                strokeWidth={(byEdge ? 14 : 3) / scale}
+                strokeLinejoin="round"
+                className={byEdge ? "cursor-pointer" : "cursor-move"}
+                style={{ pointerEvents: byEdge ? "stroke" : "visiblePainted" }}
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return;
+                  e.stopPropagation();
+                  onSelect(f._id);
+                  if (!byEdge)
+                    drag(e, f, (at, start) =>
+                      f.points!.map(
+                        (v, i) => v + (i % 2 ? at.y - start.y : at.x - start.x),
+                      ),
+                    );
+                }}
+              />
+            ),
+        )}
+      </svg>
+      {sel && pts && box && (
+        <svg className="pointer-events-none absolute inset-0 z-[21] size-full overflow-visible">
+          {Array.from({ length: pts.length / 2 }, (_, i) => (
+            <circle
+              key={i}
+              cx={pts[i * 2]}
+              cy={pts[i * 2 + 1]}
+              r={r}
+              fill="var(--color-fg)"
+              stroke="var(--color-accent)"
+              strokeWidth={2 / scale}
+              className="pointer-events-auto cursor-move"
               onPointerDown={(e) => {
                 if (e.button !== 0) return;
                 e.stopPropagation();
-                onSelect(f._id);
+                drag(e, sel, (at) =>
+                  pts.map((v, j) =>
+                    j === i * 2 ? at.x : j === i * 2 + 1 ? at.y : v,
+                  ),
+                );
               }}
             />
-          ),
+          ))}
+          {!sel.kind && (
+            <rect
+              x={box.r + r}
+              y={box.b + r}
+              width={r * 2}
+              height={r * 2}
+              rx={r / 3}
+              fill="var(--color-accent)"
+              stroke="var(--color-deep)"
+              strokeWidth={2 / scale}
+              className="pointer-events-auto cursor-nwse-resize"
+              onPointerDown={(e) => {
+                if (e.button !== 0) return;
+                e.stopPropagation();
+                drag(e, sel, (at) => resizePoints(pts, at.x - r, at.y - r));
+              }}
+            >
+              <title>Resize</title>
+            </rect>
+          )}
+        </svg>
       )}
-      {sel &&
-        pts &&
-        Array.from({ length: pts.length / 2 }, (_, i) => (
-          <circle
-            key={i}
-            cx={pts[i * 2]}
-            cy={pts[i * 2 + 1]}
-            r={r}
-            fill="var(--color-fg)"
-            stroke="var(--color-accent)"
-            strokeWidth={2 / scale}
-            className="pointer-events-auto cursor-move"
-            onPointerDown={(e) =>
-              drag(e, (b) =>
-                pts.map((v, j) =>
-                  j === i * 2 ? b.x : j === i * 2 + 1 ? b.y : v,
-                ),
-              )
-            }
-          />
-        ))}
-      {sel && pts && box && !sel.kind && (
-        <rect
-          x={box.r + r}
-          y={box.b + r}
-          width={r * 2}
-          height={r * 2}
-          rx={r / 3}
-          fill="var(--color-accent)"
-          stroke="var(--color-deep)"
-          strokeWidth={2 / scale}
-          className="pointer-events-auto cursor-nwse-resize"
-          onPointerDown={(e) =>
-            drag(e, (b) => resizePoints(pts, b.x - r, b.y - r))
-          }
-        >
-          <title>Resize</title>
-        </rect>
-      )}
-    </svg>
+    </>
   );
 }

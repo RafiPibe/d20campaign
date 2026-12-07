@@ -619,7 +619,15 @@ function Board({
   const [fogLine, setFogLine] = useState<{ kind: FogKind; points: number[] } | null>(null);
   const [fogSel, setFogSel] = useState<Id<"fog"> | null>(null);
   const [fogEdit, setFogEdit] = useState<{ id: Id<"fog">; points: number[] } | null>(null);
-  const fogShapes = fog?.map((f) => (fogEdit?.id === f._id ? { ...f, points: fogEdit.points } : f));
+  // Areas from the first, grid-rectangle fog get corner points so they can be edited too
+  // (except Reveal all's board-wide rect, which would swallow every click).
+  const fogShapes = fog?.map((f) =>
+    fogEdit?.id === f._id
+      ? { ...f, points: fogEdit.points }
+      : f.points || f.w >= 2000
+        ? f
+        : { ...f, points: rectPoints(f.x * CELL, f.y * CELL, (f.x + f.w) * CELL, (f.y + f.h) * CELL) },
+  );
   const addDrawing = useMutation(api.drawings.add);
   const removeDrawing = useMutation(api.drawings.remove);
   const setDrawingsHidden = useMutation(api.drawings.setHidden);
@@ -797,6 +805,7 @@ function Board({
 
   const boardDown = (e: React.PointerEvent) => {
     setCropping(false);
+    setFogSel(null); // a fog shape's own pointerdown stops this, so only empty-space clicks deselect
     const pan =
       e.button === 1 || e.button === 2 || space.current || tool === "pan";
     if (pan) return panStart(e);
@@ -892,7 +901,7 @@ function Board({
       const box = bounds(points, 0);
       const big = Math.min(box.r - box.l, box.b - box.t) * view.s >= 6;
       if (big && points.length >= (kind ? 4 : 6))
-        void paintFog({ campaignId, reveal: settings.fogReveal, points, kind });
+        void paintFog({ campaignId, reveal: !settings.fogHide, points, kind });
     };
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", end);
@@ -1552,7 +1561,7 @@ function Board({
                   ),
                 )}
                 {fogLine && (
-                  <path d={fogPath(fogLine.kind, fogLine.points)} fill={settings.fogReveal ? "black" : "white"} />
+                  <path d={fogPath(fogLine.kind, fogLine.points)} fill={settings.fogHide ? "white" : "black"} />
                 )}
               </mask>
             </defs>
@@ -1572,14 +1581,16 @@ function Board({
             <path
               d={fogPath(fogLine.kind, fogLine.points)}
               fill="none"
-              stroke={settings.fogReveal ? "var(--color-accent)" : "var(--color-fg3)"}
+              stroke={settings.fogHide ? "var(--color-fg3)" : "var(--color-accent)"}
               strokeWidth={2 / view.s}
               strokeDasharray={`${6 / view.s} ${4 / view.s}`}
             />
           </svg>
         )}
-        {isDm && tool === "fog" && fogShapes && (
+        {/* Fog shapes are editable with the Fog tool, or with Select on the GM layer while fog is on. */}
+        {isDm && fogShapes && (tool === "fog" || (tool === "select" && layer === "gm" && campaign.fog)) && (
           <FogEditor
+            byEdge={tool === "fog"}
             shapes={fogShapes}
             selected={fogSel}
             scale={view.s}

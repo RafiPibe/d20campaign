@@ -22,7 +22,7 @@ export type Settings = {
   drawFill: string; // "" = no fill
   drawWidth: number;
   imageSnap: boolean;
-  fogReveal: boolean; // fog tool brush: reveal (true) or hide
+  fogHide: boolean; // fog tool: hide (default) or reveal. Renamed from fogReveal so the new default applies to everyone
   fogShape: "free" | "rect" | "ellipse";
 };
 const KEY = "d20campaign.settings";
@@ -46,7 +46,7 @@ const DEFAULTS: Settings = {
   drawFill: "",
   drawWidth: 6,
   imageSnap: true,
-  fogReveal: true,
+  fogHide: true,
   fogShape: "free",
 };
 
