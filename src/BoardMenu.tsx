@@ -55,6 +55,7 @@ export function PingRings({
       {[0, 300, 600].map((delay) => (
         <span
           key={delay}
+          data-motion
           className="absolute inset-0 rounded-full opacity-0"
           style={{
             border: `${ring}px solid ${p.color}`,
@@ -66,6 +67,7 @@ export function PingRings({
       ))}
       {/* Solid centre dot marks the exact spot. */}
       <span
+        data-motion
         className="absolute top-1/2 left-1/2 rounded-full"
         style={{
           width: 22 / scale,

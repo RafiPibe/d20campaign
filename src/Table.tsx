@@ -1044,7 +1044,7 @@ function Board({
     setSelected(null);
     setCropping(false);
   }
-  const { grid } = useSettings();
+  const { grid, showNames } = useSettings();
   const isDm = campaign.me.role === "dm";
   // Only things on the active layer respond to clicks; the rest are scenery.
   const onLayer = (hidden: boolean | undefined) =>
@@ -2227,6 +2227,7 @@ function Board({
                 // Picked in the turn order: rings out from the token a few times.
                 <span
                   key={find.at}
+                  data-motion
                   aria-hidden
                   className="pointer-events-none absolute top-1/2 left-1/2 rounded-full opacity-0"
                   style={{
@@ -2240,7 +2241,7 @@ function Board({
                 />
               )}
               <span
-                className={`pointer-events-none absolute top-full mt-1 rounded-[6px] bg-deep/90 px-2 py-0.5 text-[16px] whitespace-nowrap transition-opacity ${isSel || d || t.showName ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
+                className={`pointer-events-none absolute top-full mt-1 rounded-[6px] bg-deep/90 px-2 py-0.5 text-[16px] whitespace-nowrap transition-opacity ${isSel || d || t.showName || showNames ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
               >
                 {t.name}
                 {t.hidden && <span className="text-fg3"> · GM</span>}

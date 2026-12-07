@@ -8,6 +8,15 @@ export type Settings = {
   chatSound: boolean;
   lowFx: boolean;
   grid: boolean;
+  gridStrength: number; // grid line opacity, 0.04..0.4
+  showNames: boolean; // every token's name always visible
+  reduceMotion: boolean; // no transitions or entrances; 3D dice skipped
+  highContrast: boolean; // stronger lines and secondary text
+  fxShow: boolean; // play spell effects (mine and others')
+  volume: number; // 0..1 for dice and chat sounds
+  chatSize: number; // chat text px
+  chatTimes: boolean; // time beside each message
+  diceColor: keyof typeof DICE_COLORS;
   sideWidth: number;
   sideCollapsed: boolean;
   theme: "dark" | "light";
@@ -36,6 +45,17 @@ export type Settings = {
   fogHide: boolean; // fog tool: hide (default) or reveal. Renamed from fogReveal so the new default applies to everyone
   fogShape: "free" | "rect" | "ellipse";
 };
+// Settings → Dice colour. Numbers stay readable on each body.
+export const DICE_COLORS = {
+  ivory: { foreground: "#1c1a18", background: "#e9dfcc" },
+  onyx: { foreground: "#efe9de", background: "#1f1d1b" },
+  crimson: { foreground: "#fff1ea", background: "#9e1f24" },
+  sapphire: { foreground: "#eef4ff", background: "#1f4fa8" },
+  emerald: { foreground: "#eefff4", background: "#1d7a4a" },
+  amethyst: { foreground: "#f6efff", background: "#5b2d91" },
+  gold: { foreground: "#2a1d05", background: "#d9a35b" },
+} as const;
+
 const KEY = "d20campaign.settings";
 const DEFAULTS: Settings = {
   dice3d: true,
@@ -43,6 +63,15 @@ const DEFAULTS: Settings = {
   chatSound: true,
   lowFx: false,
   grid: true,
+  gridStrength: 0.12,
+  showNames: false,
+  reduceMotion: false,
+  highContrast: false,
+  fxShow: true,
+  volume: 0.8,
+  chatSize: 14,
+  chatTimes: false,
+  diceColor: "ivory",
   sideWidth: 340,
   sideCollapsed: false,
   theme: "dark",

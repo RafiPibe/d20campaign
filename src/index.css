@@ -22,7 +22,8 @@
 :root {
   color-scheme: dark;
   --hud: 1; /* Settings → HUD scale */
-  --grid-line: rgb(239 233 222 / 0.12);
+  --grid-alpha: 0.12; /* Settings → Grid strength */
+  --grid-line: rgb(239 233 222 / var(--grid-alpha));
 }
 
 /* Settings → Light: the same warm ramp, inverted. Accent darkened for 4.5:1 on light surfaces. */
@@ -40,7 +41,7 @@
   --color-accent: #9a5f12;
   --color-pos: #16a34a;
   --color-neg: #c62828;
-  --grid-line: rgb(31 27 22 / 0.16);
+  --grid-line: rgb(31 27 22 / calc(var(--grid-alpha) + 0.04));
 }
 
 body {
@@ -92,6 +93,29 @@ img {
     opacity: 0;
     transform: scale(0.9);
   }
+}
+
+/* Settings → Reduce motion: no transitions or entrances. Pings and the turn-order ring keep
+   theirs (data-motion): they're how the table points at things. */
+.calm *:not([data-motion]),
+.calm *:not([data-motion])::before,
+.calm *:not([data-motion])::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+/* Settings → High contrast: stronger hairlines and secondary text. */
+:root.contrast {
+  --color-line: rgb(239 233 222 / 0.22);
+  --color-line-strong: rgb(239 233 222 / 0.36);
+  --color-fg2: #d4cec3;
+  --color-fg3: #b6afa4;
+}
+:root[data-theme="light"].contrast {
+  --color-line: rgb(31 27 22 / 0.3);
+  --color-line-strong: rgb(31 27 22 / 0.45);
+  --color-fg2: #3d362e;
+  --color-fg3: #4a4238;
 }
 
 /* Map ping: rings that grow and fade. */

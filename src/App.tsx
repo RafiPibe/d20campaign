@@ -1,4 +1,10 @@
-import { Authenticated, AuthLoading, Unauthenticated, useMutation, useQuery } from "convex/react";
+import {
+  Authenticated,
+  AuthLoading,
+  Unauthenticated,
+  useMutation,
+  useQuery,
+} from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
 import { DEFAULT_MIN_PASSWORD_LENGTH } from "@convex-dev/auth/methods/username-password";
 import {
@@ -18,22 +24,55 @@ import { useSettings } from "./settings";
 
 // Route lives in the hash: "#/c/<campaignId>" opens a table, anything else is the lobby.
 function useCampaignRoute() {
-  const read = () => (location.hash.match(/^#\/c\/(\w+)$/)?.[1] ?? null) as Id<"campaigns"> | null;
+  const read = () =>
+    (location.hash.match(/^#\/c\/(\w+)$/)?.[1] ??
+      null) as Id<"campaigns"> | null;
   const [id, setId] = useState(read);
   useEffect(() => {
     const on = () => setId(read());
     addEventListener("hashchange", on);
     return () => removeEventListener("hashchange", on);
   }, []);
-  return [id, (next: Id<"campaigns"> | null) => (location.hash = next ? `/c/${next}` : "")] as const;
+  return [
+    id,
+    (next: Id<"campaigns"> | null) =>
+      (location.hash = next ? `/c/${next}` : ""),
+  ] as const;
 }
 
 export default function App() {
   const [campaignId, open] = useCampaignRoute();
-  const { lowFx, theme, hudScale } = useSettings();
-  useEffect(() => document.documentElement.style.setProperty("--hud", String(hudScale)), [hudScale]);
-  useEffect(() => void document.documentElement.classList.toggle("lowfx", lowFx), [lowFx]);
-  useEffect(() => void (document.documentElement.dataset.theme = theme), [theme]);
+  const { lowFx, theme, hudScale, reduceMotion, highContrast, gridStrength } =
+    useSettings();
+  useEffect(
+    () => void document.documentElement.classList.toggle("calm", reduceMotion),
+    [reduceMotion],
+  );
+  useEffect(
+    () =>
+      void document.documentElement.classList.toggle("contrast", highContrast),
+    [highContrast],
+  );
+  useEffect(
+    () =>
+      document.documentElement.style.setProperty(
+        "--grid-alpha",
+        String(gridStrength),
+      ),
+    [gridStrength],
+  );
+  useEffect(
+    () => document.documentElement.style.setProperty("--hud", String(hudScale)),
+    [hudScale],
+  );
+  useEffect(
+    () => void document.documentElement.classList.toggle("lowfx", lowFx),
+    [lowFx],
+  );
+  useEffect(
+    () => void (document.documentElement.dataset.theme = theme),
+    [theme],
+  );
   return (
     <>
       <AuthLoading>
@@ -79,7 +118,9 @@ function NameGate({ children }: { children: React.ReactNode }) {
       .finally(() => setSaving(false));
   }, [me, setName]);
   if (me === undefined || (saving && me.needsName))
-    return <div className="grid h-dvh place-items-center text-fg3">Loading</div>;
+    return (
+      <div className="grid h-dvh place-items-center text-fg3">Loading</div>
+    );
   if (!me.needsName) return children;
   return (
     <main className="grid min-h-dvh place-items-center px-4">
@@ -92,9 +133,18 @@ function NameGate({ children }: { children: React.ReactNode }) {
         }}
       >
         <Logo />
-        <h1 className="mt-10 mb-2 font-serif text-[40px] leading-[1.08] tracking-[-0.01em]">What should the table call you</h1>
+        <h1 className="mt-10 mb-2 font-serif text-[40px] leading-[1.08] tracking-[-0.01em]">
+          What should the table call you
+        </h1>
         <Field label="Username, shown to other players">
-          <input value={name} onChange={(e) => setValue(e.target.value)} placeholder="e.g. John DnD" maxLength={24} autoFocus required />
+          <input
+            value={name}
+            onChange={(e) => setValue(e.target.value)}
+            placeholder="e.g. John DnD"
+            maxLength={24}
+            autoFocus
+            required
+          />
         </Field>
         {error && <p className="text-[13px] text-neg">{error}</p>}
         <Button type="submit" variant="primary" size="lg" className="mt-2">
@@ -125,7 +175,8 @@ function SignIn() {
           {signingUp ? "Pull up a chair" : "Your table is ready"}
         </h1>
         <p className="mt-3 text-[15px] leading-[22px] text-fg2">
-          Run campaigns with a shared map, live tokens and dice everyone can trust
+          Run campaigns with a shared map, live tokens and dice everyone can
+          trust
         </p>
         <form
           className="mt-8 flex flex-col gap-3"
@@ -137,12 +188,20 @@ function SignIn() {
             if (signingUp) {
               const name = username.trim();
               // Same rules as users.setName, checked before the account exists.
-              if (name.length < 2 || name.length > 24) return setError("Username needs 2 to 24 characters");
-              if (name.includes("@")) return setError("Pick a name, not an email. Other players see your username");
-              if (password !== confirm) return setError("Passwords don't match");
+              if (name.length < 2 || name.length > 24)
+                return setError("Username needs 2 to 24 characters");
+              if (name.includes("@"))
+                return setError(
+                  "Pick a name, not an email. Other players see your username",
+                );
+              if (password !== confirm)
+                return setError("Passwords don't match");
               pendingName = name;
             }
-            void (signingUp ? signUp : signIn)({ username: login, password }).then((r) => {
+            void (signingUp ? signUp : signIn)({
+              username: login,
+              password,
+            }).then((r) => {
               if (r.status !== "complete") {
                 pendingName = null;
                 setError(authError(r.userError));
@@ -196,8 +255,18 @@ function SignIn() {
               />
             </Field>
           )}
-          {error && <p className="text-[13px] text-neg" role="alert">{error}</p>}
-          <Button type="submit" variant="primary" size="lg" disabled={pending} className="mt-2">
+          {error && (
+            <p className="text-[13px] text-neg" role="alert">
+              {error}
+            </p>
+          )}
+          <Button
+            type="submit"
+            variant="primary"
+            size="lg"
+            disabled={pending}
+            className="mt-2"
+          >
             {signingUp ? "Create account" : "Sign in"}
           </Button>
         </form>
@@ -282,13 +351,17 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
         </Button>
       </header>
 
-      <h1 className="mt-16 text-[32px] leading-[1.15] font-medium">Campaigns</h1>
+      <h1 className="mt-16 text-[32px] leading-[1.15] font-medium">
+        Campaigns
+      </h1>
 
       <section className="mt-8 overflow-hidden rounded-[14px] border border-line bg-card">
         {campaigns === undefined ? (
           <p className="px-5 py-4 text-fg3">Loading</p>
         ) : campaigns.length === 0 ? (
-          <p className="px-5 py-4 text-fg2">No campaigns yet. Start one below or join with a code from your DM.</p>
+          <p className="px-5 py-4 text-fg2">
+            No campaigns yet. Start one below or join with a code from your DM.
+          </p>
         ) : (
           campaigns.map((c) => (
             <button
@@ -296,8 +369,12 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
               onClick={() => onOpen(c._id)}
               className="flex h-14 w-full items-center gap-3 border-b border-line px-5 text-left transition-colors last:border-b-0 hover:bg-raised"
             >
-              <span className="flex-1 truncate text-[15px] font-medium">{c.name}</span>
-              <span className="text-[13px] text-fg3">{c.role === "dm" ? "Dungeon Master" : "Player"}</span>
+              <span className="flex-1 truncate text-[15px] font-medium">
+                {c.name}
+              </span>
+              <span className="text-[13px] text-fg3">
+                {c.role === "dm" ? "Dungeon Master" : "Player"}
+              </span>
               <ChevronRight size={16} strokeWidth={1.5} className="text-fg3" />
             </button>
           ))
@@ -314,9 +391,16 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
         >
           <h2 className="font-medium">Run a new campaign</h2>
           <Field label="Campaign name">
-            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Curse of the Hollow Crown" required />
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Curse of the Hollow Crown"
+              required
+            />
           </Field>
-          <Button type="submit" variant="primary">Create as DM</Button>
+          <Button type="submit" variant="primary">
+            Create as DM
+          </Button>
         </form>
         <form
           className="flex flex-col gap-3 rounded-[14px] border border-line bg-card p-5"
@@ -344,10 +428,12 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
   );
 }
 
-
 // A deleted campaign (or one you were removed from) makes its queries fail; show a way out
 // instead of a blank page.
-class TableGuard extends Component<{ children: ReactNode; onLeave: () => void }, { failed: boolean }> {
+class TableGuard extends Component<
+  { children: ReactNode; onLeave: () => void },
+  { failed: boolean }
+> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
@@ -358,8 +444,12 @@ class TableGuard extends Component<{ children: ReactNode; onLeave: () => void },
       <main className="grid min-h-dvh place-items-center px-4">
         <div className="flex max-w-90 flex-col items-start gap-4">
           <Logo />
-          <h1 className="mt-6 font-serif text-[32px] leading-[1.1]">This campaign isn't available</h1>
-          <p className="text-fg2">It was deleted by its DM, or you're no longer one of its players.</p>
+          <h1 className="mt-6 font-serif text-[32px] leading-[1.1]">
+            This campaign isn't available
+          </h1>
+          <p className="text-fg2">
+            It was deleted by its DM, or you're no longer one of its players.
+          </p>
           <Button variant="primary" onClick={this.props.onLeave}>
             Back to campaigns
           </Button>

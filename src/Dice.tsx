@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import type DiceBox from "@3d-dice/dice-box-threejs";
 import type { Doc } from "../convex/_generated/dataModel";
 import { notation } from "./rolls";
-import { getSettings } from "./settings";
+import { DICE_COLORS, getSettings } from "./settings";
 
 type Message = Doc<"messages">;
 
@@ -24,25 +24,54 @@ const CONFIG = {
   strength: 1.2,
 };
 
-export function DiceTray({ message, onDone }: { message: Message | null; onDone: () => void }) {
+export function DiceTray({
+  message,
+  onDone,
+}: {
+  message: Message | null;
+  onDone: () => void;
+}) {
   const box = useRef<Promise<DiceBox> | null>(null);
   const played = useRef<string | null>(null);
+  const madeColor = useRef<string | null>(null);
 
   useEffect(() => {
     if (!message || played.current === message._id) return;
     played.current = message._id;
     // Hidden tabs pause animation frames and reduced motion asks for none: show the card at once.
-    if (document.hidden || !getSettings().dice3d || matchMedia("(prefers-reduced-motion: reduce)").matches) return onDone();
+    const s = getSettings();
+    if (
+      document.hidden ||
+      !s.dice3d ||
+      s.reduceMotion ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return onDone();
     const finish = () => {
       clearTimeout(safety);
       if (played.current === message._id) onDone();
     };
     const safety = setTimeout(finish, 8000);
-    box.current ??= import("@3d-dice/dice-box-threejs").then(async ({ default: Box }) => {
-      const b = new Box("#dice-tray", { ...CONFIG, shadows: !getSettings().lowFx });
-      await b.initialize();
-      return b;
-    });
+    // A new dice colour needs a fresh dice box; the old one's canvas goes with it.
+    if (madeColor.current !== s.diceColor) {
+      box.current = null;
+      document.getElementById("dice-tray")?.replaceChildren();
+      madeColor.current = s.diceColor;
+    }
+    box.current ??= import("@3d-dice/dice-box-threejs").then(
+      async ({ default: Box }) => {
+        const b = new Box("#dice-tray", {
+          ...CONFIG,
+          theme_customColorset: {
+            ...CONFIG.theme_customColorset,
+            ...DICE_COLORS[s.diceColor],
+          },
+          shadows: !s.lowFx,
+        });
+        await b.initialize();
+        return b;
+      },
+    );
     void box.current
       .then((b) => b.roll(notation(message.roll!)!))
       .catch(() => {})
@@ -52,7 +81,10 @@ export function DiceTray({ message, onDone }: { message: Message | null; onDone:
   // Clear the settled dice a moment after the last roll.
   useEffect(() => {
     if (message) return;
-    const t = setTimeout(() => void box.current?.then((b) => b.clearDice()), 2500);
+    const t = setTimeout(
+      () => void box.current?.then((b) => b.clearDice()),
+      2500,
+    );
     return () => clearTimeout(t);
   }, [message]);
 

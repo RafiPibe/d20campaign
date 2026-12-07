@@ -5,21 +5,36 @@ import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import { errorText } from "./errors";
 import { suggest } from "./suggest";
+import { useSettings } from "./settings";
 
 const QUICK_DICE = [4, 6, 8, 10, 12, 20, 100];
 
-export function Chat({ campaignId, hidden }: { campaignId: Id<"campaigns">; hidden: Set<string> }) {
+export function Chat({
+  campaignId,
+  hidden,
+}: {
+  campaignId: Id<"campaigns">;
+  hidden: Set<string>;
+}) {
+  const { chatSize } = useSettings();
   // Rolls still tumbling on the map stay out of chat until their dice land.
-  const messages = useQuery(api.messages.list, { campaignId })?.filter((m) => !hidden.has(m._id));
+  const messages = useQuery(api.messages.list, { campaignId })?.filter(
+    (m) => !hidden.has(m._id),
+  );
   const send = useMutation(api.messages.send);
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
   // Autocomplete: commands after "/", player names after "/w ".
   const campaign = useQuery(api.campaigns.get, { campaignId });
-  const names = campaign?.members.filter((m) => m.userId !== campaign.me.userId).map((m) => m.name) ?? [];
+  const names =
+    campaign?.members
+      .filter((m) => m.userId !== campaign.me.userId)
+      .map((m) => m.name) ?? [];
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState(false);
-  const options = dismissed ? [] : suggest(body, names, campaign?.me.role === "dm");
+  const options = dismissed
+    ? []
+    : suggest(body, names, campaign?.me.role === "dm");
   const pick = (value: string) => {
     setBody(value);
     setActive(0);
@@ -41,12 +56,28 @@ export function Chat({ campaignId, hidden }: { campaignId: Id<"campaigns">; hidd
 
   return (
     <>
-      <div ref={scroller} className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 py-3" aria-live="polite">
+      <div
+        ref={scroller}
+        className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2 py-3"
+        style={{ fontSize: chatSize, lineHeight: 1.45 }}
+        aria-live="polite"
+      >
         {messages?.length === 0 && (
-          <p className="px-2 text-[13px] text-fg3">No messages yet. Roll for initiative with /r 1d20</p>
+          <p className="px-2 text-[13px] text-fg3">
+            No messages yet. Roll for initiative with /r 1d20
+          </p>
         )}
         {messages?.map((m, i) => (
-          <Message key={m._id} m={m} grouped={i > 0 && messages[i - 1].userId === m.userId && !m.roll && !messages[i - 1].roll} />
+          <Message
+            key={m._id}
+            m={m}
+            grouped={
+              i > 0 &&
+              messages[i - 1].userId === m.userId &&
+              !m.roll &&
+              !messages[i - 1].roll
+            }
+          />
         ))}
       </div>
 
@@ -107,7 +138,11 @@ export function Chat({ campaignId, hidden }: { campaignId: Id<"campaigns">; hidd
               if (!options.length) return;
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
                 e.preventDefault();
-                setActive((a) => (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) % options.length);
+                setActive(
+                  (a) =>
+                    (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) %
+                    options.length,
+                );
               } else if (e.key === "Tab") {
                 e.preventDefault();
                 pick(options[active % options.length].value);
@@ -121,7 +156,11 @@ export function Chat({ campaignId, hidden }: { campaignId: Id<"campaigns">; hidd
             aria-expanded={options.length > 0}
             aria-controls="chat-suggestions"
             aria-autocomplete="list"
-            aria-activedescendant={options.length ? `chat-suggestion-${active % options.length}` : undefined}
+            aria-activedescendant={
+              options.length
+                ? `chat-suggestion-${active % options.length}`
+                : undefined
+            }
             autoComplete="off"
             className="h-10 w-full rounded-[10px] border border-line bg-raised px-3 text-fg outline-none transition-colors placeholder:text-fg3 focus:border-accent"
           />
@@ -130,7 +169,8 @@ export function Chat({ campaignId, hidden }: { campaignId: Id<"campaigns">; hidd
           <p className="mt-2 text-[12px] text-neg">{error}</p>
         ) : (
           <p className="mt-2 text-[12px] leading-4 text-fg3">
-            <Kbd>/r</Kbd> roll <Kbd>/gr</Kbd> GM roll <Kbd>/sr</Kbd> secret <Kbd>/w name</Kbd> whisper
+            <Kbd>/r</Kbd> roll <Kbd>/gr</Kbd> GM roll <Kbd>/sr</Kbd> secret{" "}
+            <Kbd>/w name</Kbd> whisper
           </p>
         )}
       </div>
@@ -147,28 +187,63 @@ function Kbd({ children }: { children: React.ReactNode }) {
 }
 
 function Message({ m, grouped }: { m: Doc<"messages">; grouped: boolean }) {
+  const { chatTimes } = useSettings();
   return (
-    <div className={`rounded-[10px] px-2 ${grouped ? "" : "mt-2 first:mt-0"} ${m.toDm || m.selfOnly || m.toUserId ? "bg-raised/60 py-2" : ""}`}>
+    <div
+      className={`rounded-[10px] px-2 ${grouped ? "" : "mt-2 first:mt-0"} ${m.toDm || m.selfOnly || m.toUserId ? "bg-raised/60 py-2" : ""}`}
+    >
       {!grouped && (
         <div className="flex h-5 items-center gap-2 text-[13px]">
-          <span className="size-2 shrink-0 rounded-full" style={{ background: m.color }} />
+          <span
+            className="size-2 shrink-0 rounded-full"
+            style={{ background: m.color }}
+          />
           <span className="font-medium">{m.name}</span>
+          {chatTimes && (
+            <time
+              className="text-[12px] text-fg3 tabular-nums"
+              dateTime={new Date(m._creationTime).toISOString()}
+            >
+              {new Date(m._creationTime).toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              })}
+            </time>
+          )}
           {(m.toDm || m.selfOnly || m.toUserId) && (
             <span className="flex items-center gap-1 text-[12px] text-fg3">
               <EyeOff size={12} strokeWidth={1.5} />
-              {m.toUserId ? `to ${m.toName}` : m.selfOnly ? "only you" : m.gmOnly ? "GM roll" : "to DM"}
+              {m.toUserId
+                ? `to ${m.toName}`
+                : m.selfOnly
+                  ? "only you"
+                  : m.gmOnly
+                    ? "GM roll"
+                    : "to DM"}
             </span>
           )}
         </div>
       )}
-      {m.roll ? <RollCard roll={m.roll} label={m.text} /> : <p className="pl-4 break-words text-fg2">{m.text}</p>}
+      {m.roll ? (
+        <RollCard roll={m.roll} label={m.text} />
+      ) : (
+        <p className="pl-4 break-words text-fg2">{m.text}</p>
+      )}
     </div>
   );
 }
 
 // The rich moment of the screen: each die drawn as a face, the total set large.
-function RollCard({ roll, label }: { roll: NonNullable<Doc<"messages">["roll"]>; label: string }) {
-  const d20s = roll.dice.filter((d) => d.sides === 20).flatMap((d) => d.results);
+function RollCard({
+  roll,
+  label,
+}: {
+  roll: NonNullable<Doc<"messages">["roll"]>;
+  label: string;
+}) {
+  const d20s = roll.dice
+    .filter((d) => d.sides === 20)
+    .flatMap((d) => d.results);
   const crit = d20s.length === 1 && d20s[0] === 20;
   const fumble = d20s.length === 1 && d20s[0] === 1;
   return (
@@ -181,7 +256,9 @@ function RollCard({ roll, label }: { roll: NonNullable<Doc<"messages">["roll"]>;
         <div className="mt-2 flex flex-wrap items-center gap-x-1 gap-y-1 text-[15px] text-fg2 tabular-nums">
           {roll.dice.map((d, i) => (
             <span key={i} className="contents">
-              {(i > 0 || d.sign < 0) && <span className="px-0.5">{d.sign < 0 ? "−" : "+"}</span>}
+              {(i > 0 || d.sign < 0) && (
+                <span className="px-0.5">{d.sign < 0 ? "−" : "+"}</span>
+              )}
               <span>(</span>
               {d.results.map((r, j) => (
                 <span key={j} className="contents">
@@ -206,7 +283,11 @@ function RollCard({ roll, label }: { roll: NonNullable<Doc<"messages">["roll"]>;
         >
           {roll.total}
         </p>
-        {(crit || fumble) && <p className="mt-1 text-[12px] text-fg3">{crit ? "Natural 20" : "Natural 1"}</p>}
+        {(crit || fumble) && (
+          <p className="mt-1 text-[12px] text-fg3">
+            {crit ? "Natural 20" : "Natural 1"}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -223,8 +304,15 @@ function DieFace({ sides, value }: { sides: number; value: number }) {
   const nat = max || fumble;
   const tone = max ? "text-pos" : fumble ? "text-neg" : "text-fg";
   return (
-    <span className={`relative grid size-9 place-items-center text-[15px] font-semibold tabular-nums ${tone}`} title={`d${sides}`}>
-      <svg viewBox="0 0 32 32" className={`absolute inset-0 ${nat ? "" : "text-accent"}`} aria-hidden>
+    <span
+      className={`relative grid size-9 place-items-center text-[15px] font-semibold tabular-nums ${tone}`}
+      title={`d${sides}`}
+    >
+      <svg
+        viewBox="0 0 32 32"
+        className={`absolute inset-0 ${nat ? "" : "text-accent"}`}
+        aria-hidden
+      >
         <path
           d={D20_PATH}
           fill="none"
@@ -234,7 +322,9 @@ function DieFace({ sides, value }: { sides: number; value: number }) {
           strokeOpacity={nat ? 0.9 : 0.45}
         />
       </svg>
-      <span className="relative [text-shadow:0_0_4px_var(--color-card),0_0_2px_var(--color-card)]">{value}</span>
+      <span className="relative [text-shadow:0_0_4px_var(--color-card),0_0_2px_var(--color-card)]">
+        {value}
+      </span>
     </span>
   );
 }

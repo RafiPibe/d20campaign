@@ -1,6 +1,7 @@
 // Particle engine for spell effects. One canvas over the map, in screen pixels;
 // effects live in board pixels and are drawn through the current view.
 import { ELEMENTS } from "../convex/effectTypes";
+import { getSettings } from "./settings";
 
 type El = (typeof ELEMENTS)[number];
 type Part = {
@@ -100,6 +101,8 @@ export function play(
     parts: [],
     carry: 0,
   };
+  // Effects switched off: hand back the effect (held casts still track it) but never draw it.
+  if (!getSettings().fxShow) return fx;
   active.push(fx);
   kick();
   return fx;
