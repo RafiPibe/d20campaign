@@ -25,6 +25,8 @@ import type * as pings from "../pings.js";
 import type * as presence from "../presence.js";
 import type * as stages from "../stages.js";
 import type * as tokens from "../tokens.js";
+import type * as turnOrder from "../turnOrder.js";
+import type * as turns from "../turns.js";
 import type * as users from "../users.js";
 import type * as whisper from "../whisper.js";
 
@@ -52,6 +54,8 @@ declare const fullApi: ApiFromModules<{
   presence: typeof presence;
   stages: typeof stages;
   tokens: typeof tokens;
+  turnOrder: typeof turnOrder;
+  turns: typeof turns;
   users: typeof users;
   whisper: typeof whisper;
 }>;

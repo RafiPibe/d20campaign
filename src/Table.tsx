@@ -59,6 +59,7 @@ import { MeasureOverlay, MeasurePanel, type Measurement } from "./MeasureTool";
 import { snapPoint } from "./shapes";
 import { DrawPanel } from "./DrawTool";
 import { TextEntry, TextPanel, TextShape } from "./TextTool";
+import { TurnOrder } from "./TurnOrder";
 import { StageBrowser, type BrowserTab } from "./Stages";
 import { FogEditor, FogPanel } from "./FogTool";
 import { BoardMenu, PingRings, usePings, type MenuSpot } from "./BoardMenu";
@@ -484,6 +485,7 @@ export function Table({
             <DiceRoller campaignId={campaignId} />
           </Popover>
         )}
+        <TurnOrder campaignId={campaignId} isDm={isDm} />
         <div className="hud absolute top-3 right-3 flex flex-col overflow-hidden rounded-[10px] border border-line bg-card/90 backdrop-blur-sm">
           <ZoomButton
             label="Zoom in"
@@ -1352,11 +1354,23 @@ function Board({
       ) {
         const r = ref.current!.getBoundingClientRect();
         const b = toBoard(u.clientX, u.clientY);
+        // Topmost token under the click, on the layer I'm working on.
+        const hit = [...(tokens ?? [])].reverse().find((t) => {
+          const sz = (t.size ?? 1) * CELL;
+          return (
+            onLayer(t.hidden) &&
+            b.x >= t.x * CELL &&
+            b.x < t.x * CELL + sz &&
+            b.y >= t.y * CELL &&
+            b.y < t.y * CELL + sz
+          );
+        });
         setMenu({
           left: u.clientX - r.left,
           top: u.clientY - r.top,
           x: b.x,
           y: b.y,
+          tokenId: hit && canControl(hit) ? hit._id : undefined,
         });
       }
     };

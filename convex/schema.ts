@@ -52,7 +52,17 @@ export default defineSchema({
     gridRows: v.optional(v.number()), // board height; unset = grows to cover the map images
     fog: v.optional(v.boolean()), // legacy: moved to stages
     playerStageId: v.optional(v.id("stages")), // the stage every player sees (the bookmark)
+    turnsOpen: v.optional(v.boolean()), // turn order window is up for everyone
+    currentTurn: v.optional(v.id("turns")), // whose turn it is; unset = the top of the order
   }).index("by_joinCode", ["joinCode"]),
+  // Turn order (initiative). Higher value goes first; rows without a value wait at the bottom.
+  turns: defineTable({
+    campaignId: v.id("campaigns"),
+    tokenId: v.optional(v.id("tokens")),
+    name: v.string(),
+    value: v.optional(v.number()),
+    userId: v.id("users"), // who added it: they and the DM may change or remove it
+  }).index("by_campaignId", ["campaignId"]),
   // Scenes in a campaign. Everything on the board belongs to one; the DM can view any,
   // players only the campaign's playerStageId.
   stages: defineTable({

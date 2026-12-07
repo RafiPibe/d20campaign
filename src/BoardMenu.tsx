@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useRef, useState } from "react";
-import { Radio, Redo2, Undo2 } from "lucide-react";
+import { ListOrdered, Radio, Redo2, Undo2 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 
@@ -81,7 +81,13 @@ export function PingRings({
   ));
 }
 
-export type MenuSpot = { left: number; top: number; x: number; y: number }; // screen-in-board, board px
+export type MenuSpot = {
+  left: number; // screen px inside the board
+  top: number;
+  x: number; // board px
+  y: number;
+  tokenId?: Id<"tokens">; // right-clicked on a token I control
+};
 
 export function BoardMenu({
   campaignId,
@@ -100,6 +106,8 @@ export function BoardMenu({
   const ping = useMutation(api.pings.send);
   const undo = useMutation(api.history.undo);
   const redo = useMutation(api.history.redo);
+  const addTurn = useMutation(api.turns.add);
+  const turns = useQuery(api.turns.list, { campaignId });
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.querySelector("button")?.focus();
@@ -161,6 +169,15 @@ export function BoardMenu({
         )}
         {item(isDm ? "Redo GM" : "Redo", Redo2, !!status?.redo, () =>
           redo({ campaignId, scope: "mine" }),
+        )}
+        {spot.tokenId && (
+          <>
+            <div className="mx-2 my-1 h-px bg-line" />
+            {/* Players join once the DM has started the turn order. */}
+            {item("Add turn", ListOrdered, isDm || !!turns, () =>
+              addTurn({ tokenId: spot.tokenId! }),
+            )}
+          </>
         )}
         {isDm && (
           <>

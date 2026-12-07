@@ -1,0 +1,154 @@
+import { ConvexError, v } from "convex/values";
+import { mutation, query, type MutationCtx } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { requireMember } from "./access";
+import { turnOrder } from "./turnOrder";
+
+const MAX_TURNS = 100;
+
+const rowsOf = (ctx: MutationCtx, campaignId: Id<"campaigns">) =>
+  ctx.db
+    .query("turns")
+    .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+    .take(MAX_TURNS);
+
+// The turn order as everyone sees it: current turn on top. Rows for GM-layer tokens stay with the DM.
+export const list = query({
+  args: { campaignId: v.id("campaigns") },
+  handler: async (ctx, { campaignId }) => {
+    const me = await requireMember(ctx, campaignId);
+    const campaign = (await ctx.db.get("campaigns", campaignId))!;
+    if (!campaign.turnsOpen) return null;
+    const rows = await ctx.db
+      .query("turns")
+      .withIndex("by_campaignId", (q) => q.eq("campaignId", campaignId))
+      .take(MAX_TURNS);
+    const visible = [];
+    for (const r of rows) {
+      const token = r.tokenId ? await ctx.db.get("tokens", r.tokenId) : null;
+      if (me.role !== "dm" && token?.hidden) continue;
+      visible.push(r);
+    }
+    // Ordered over every row, so a hidden current turn doesn't reshuffle what players see.
+    const ordered = turnOrder(rows, campaign.currentTurn);
+    const current = ordered[0]?._id ?? null;
+    return {
+      current,
+      rows: turnOrder(visible, current ?? undefined).map((r) => ({
+        _id: r._id,
+        name: r.name,
+        value: r.value ?? null,
+        tokenId: r.tokenId ?? null,
+        canEdit: me.role === "dm" || r.userId === me.userId,
+      })),
+    };
+  },
+});
+
+// Right-click a token, Add turn. The DM's first one opens the turn order for everyone;
+// players can join once it's open, with tokens they control.
+export const add = mutation({
+  args: { tokenId: v.id("tokens") },
+  handler: async (ctx, { tokenId }) => {
+    const token = await ctx.db.get("tokens", tokenId);
+    if (!token) throw new ConvexError("Token is gone");
+    const me = await requireMember(ctx, token.campaignId);
+    const campaign = (await ctx.db.get("campaigns", token.campaignId))!;
+    const character = token.characterId
+      ? await ctx.db.get("characters", token.characterId)
+      : null;
+    if (me.role !== "dm") {
+      const controls =
+        token.ownerId === me.userId ||
+        !!character?.controllers.includes(me.userId);
+      if (token.hidden || !controls) throw new ConvexError("Not your token");
+      if (!campaign.turnsOpen)
+        throw new ConvexError("The DM hasn't started the turn order");
+    }
+    const rows = await rowsOf(ctx, token.campaignId);
+    const existing = rows.find((r) => r.tokenId === tokenId);
+    if (!campaign.turnsOpen)
+      await ctx.db.patch("campaigns", campaign._id, { turnsOpen: true });
+    if (existing) return existing._id;
+    if (rows.length >= MAX_TURNS)
+      throw new ConvexError(`The turn order holds ${MAX_TURNS} entries`);
+    return await ctx.db.insert("turns", {
+      campaignId: token.campaignId,
+      tokenId,
+      name: character?.name ?? token.name,
+      userId: me.userId,
+    });
+  },
+});
+
+async function loadTurn(ctx: MutationCtx, turnId: Id<"turns">) {
+  const turn = await ctx.db.get("turns", turnId);
+  if (!turn) throw new ConvexError("That turn is gone");
+  const me = await requireMember(ctx, turn.campaignId);
+  if (me.role !== "dm" && turn.userId !== me.userId)
+    throw new ConvexError("Only the DM or whoever added it can change that");
+  return turn;
+}
+
+export const setValue = mutation({
+  args: { turnId: v.id("turns"), value: v.union(v.number(), v.null()) },
+  handler: async (ctx, { turnId, value }) => {
+    await loadTurn(ctx, turnId);
+    if (value !== null && !Number.isFinite(value))
+      throw new ConvexError("Enter a number");
+    await ctx.db.patch("turns", turnId, {
+      value:
+        value === null
+          ? undefined
+          : Math.min(999, Math.max(-99, Math.round(value))),
+    });
+  },
+});
+
+export const remove = mutation({
+  args: { turnId: v.id("turns") },
+  handler: async (ctx, { turnId }) => {
+    const turn = await loadTurn(ctx, turnId);
+    const campaign = (await ctx.db.get("campaigns", turn.campaignId))!;
+    // Removing whoever's up hands the turn to the next in line.
+    if (campaign.currentTurn === turnId) {
+      const order = turnOrder(
+        await rowsOf(ctx, turn.campaignId),
+        campaign.currentTurn,
+      );
+      await ctx.db.patch("campaigns", campaign._id, {
+        currentTurn: order[1]?._id,
+      });
+    }
+    await ctx.db.delete("turns", turnId);
+  },
+});
+
+// DM: the one on top goes to the bottom, the next one comes up.
+export const next = mutation({
+  args: { campaignId: v.id("campaigns") },
+  handler: async (ctx, { campaignId }) => {
+    await requireMember(ctx, campaignId, "dm");
+    const campaign = (await ctx.db.get("campaigns", campaignId))!;
+    const order = turnOrder(
+      await rowsOf(ctx, campaignId),
+      campaign.currentTurn,
+    );
+    if (order.length < 2) return;
+    await ctx.db.patch("campaigns", campaignId, { currentTurn: order[1]._id });
+  },
+});
+
+// DM: end the encounter. Clears the order and closes the window for everyone.
+export const end = mutation({
+  args: { campaignId: v.id("campaigns") },
+  handler: async (ctx, { campaignId }) => {
+    await requireMember(ctx, campaignId, "dm");
+    for (const r of await rowsOf(ctx, campaignId))
+      await ctx.db.delete("turns", r._id);
+    await ctx.db.patch("campaigns", campaignId, {
+      turnsOpen: false,
+      currentTurn: undefined,
+    });
+  },
+});
