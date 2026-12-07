@@ -7,31 +7,32 @@ export const EFFECT_KINDS = [
   { id: "glow", label: "Glow", hold: true },
 ] as const;
 
-// core = hottest centre, mid = body, edge = outer fringe. `dark` ones draw normally;
+// core = hottest centre, mid = body, edge = outer fringe. All three stay in the element's own hue
+// (no near-white cores), so fire reads red and acid green even where light piles up. `dark` ones draw normally;
 // the rest add light, so they glow over the map.
 export const ELEMENTS = [
   {
     id: "fire",
     label: "Fire",
-    core: "#fff1a8",
-    mid: "#ffa22b",
-    edge: "#e8401c",
+    core: "#ff8a3d",
+    mid: "#f0461e",
+    edge: "#b3170c",
     dark: false,
   },
   {
     id: "charm",
     label: "Charm",
-    core: "#ffd6f2",
-    mid: "#f056c2",
-    edge: "#a8248a",
+    core: "#ff8fd8",
+    mid: "#e83fb4",
+    edge: "#9e1a80",
     dark: false,
   },
   {
     id: "acid",
     label: "Acid",
-    core: "#eaffb0",
-    mid: "#8fdc3a",
-    edge: "#3f9a1e",
+    core: "#b6f24a",
+    mid: "#6cc02a",
+    edge: "#2f7d14",
     dark: false,
   },
   {
@@ -45,9 +46,9 @@ export const ELEMENTS = [
   {
     id: "holy",
     label: "Holy",
-    core: "#fffbe0",
-    mid: "#f3d27a",
-    edge: "#b98a2e",
+    core: "#ffe27a",
+    mid: "#e8b83c",
+    edge: "#a87a1e",
     dark: false,
   },
   {
@@ -61,17 +62,17 @@ export const ELEMENTS = [
   {
     id: "frost",
     label: "Frost",
-    core: "#f2fbff",
-    mid: "#9fd6ff",
-    edge: "#5876e0",
+    core: "#9fe0ff",
+    mid: "#5aa8f0",
+    edge: "#2f5cc8",
     dark: false,
   },
   {
     id: "slime",
     label: "Slime",
-    core: "#e8ffc8",
-    mid: "#7dff5a",
-    edge: "#2fae2a",
+    core: "#9dff6a",
+    mid: "#4fd93a",
+    edge: "#1f9a24",
     dark: false,
   },
   {
@@ -85,16 +86,16 @@ export const ELEMENTS = [
   {
     id: "water",
     label: "Water",
-    core: "#d6f0ff",
-    mid: "#3d8ee8",
-    edge: "#1a3fa8",
+    core: "#5fb8ff",
+    mid: "#2a74e0",
+    edge: "#163c9e",
     dark: false,
   },
   {
     id: "magic",
     label: "Magic",
-    core: "#ffffff",
-    mid: "#b18cff",
+    core: "#d9b8ff",
+    mid: "#9a6cff",
     edge: "#5a3cff",
     dark: false,
   }, // drawn in shifting hues

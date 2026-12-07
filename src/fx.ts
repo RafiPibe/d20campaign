@@ -25,6 +25,7 @@ export type Fx = {
   carry: number; // fractional particles owed to the emitter
   boomed?: boolean; // rocket has exploded
   endAge?: number; // held effects: age when let go
+  goal?: number[]; // someone else's held effect: where their cursor last was; we glide there
 };
 
 export const CELL = 70; // keep in step with Table.tsx
@@ -104,6 +105,11 @@ function emit(fx: Fx, n: number, make: () => Omit<Part, "age" | "hue">) {
 // Advance one effect by dt seconds; returns false once it has nothing left to show.
 function step(fx: Fx, dt: number, density: number) {
   fx.age += dt;
+  if (fx.goal) {
+    // Updates arrive a few times a second; ease toward them so the motion stays smooth.
+    const k = Math.min(1, dt * 12);
+    fx.pts = fx.pts.map((p, i) => p + (fx.goal![i] - p) * k);
+  }
   const [x0, y0, x1 = x0, y1 = y0] = fx.pts;
   const dx = x1 - x0;
   const dy = y1 - y0;
@@ -261,25 +267,25 @@ function draw(g: CanvasRenderingContext2D, fx: Fx, v: View) {
       const w = flicker * (1 + 0.12 * Math.sin(fx.age * 30 + i * 0.7));
       const hue =
         fx.el.id === "magic" ? RAINBOW[(i + ((fx.age * 10) | 0)) % 12] : el.mid;
-      blob(el.edge, x, y, CELL * 1.5 * w, a * 0.35);
-      blob(hue, x, y, CELL * 0.9 * w, a * 0.6);
-      blob(el.core, x, y, CELL * 0.45 * w, a * 0.9);
+      blob(el.edge, x, y, CELL * 1.5 * w, a * 0.16);
+      blob(hue, x, y, CELL * 0.9 * w, a * 0.28);
+      blob(el.core, x, y, CELL * 0.45 * w, a * 0.4);
     }
     blob(el.mid, x0, y0, CELL * 1.3, a);
   }
   if (fx.kind === "rocket" && !fx.boomed) {
     const travel = Math.max(0.25, Math.hypot(x1 - x0, y1 - y0) / (CELL * 14));
     const t = Math.min(1, fx.age / travel);
-    blob(el.mid, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, CELL * 0.7, 1);
-    blob(el.core, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, CELL * 0.35, 1);
+    blob(el.mid, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, CELL * 0.7, 0.8);
+    blob(el.core, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, CELL * 0.35, 0.7);
   }
   if (fx.kind === "burn") {
     const fade = fx.ended
       ? Math.max(0, 1 - (fx.age - (fx.endAge ?? fx.age)) / 0.3)
       : Math.min(1, fx.age / 0.15);
     const pulse = 1 + 0.05 * Math.sin(fx.age * 9);
-    blob(el.mid, x0, y0, CELL * 2.2 * pulse, 0.9 * fade);
-    blob(el.core, x0, y0, CELL * 1.4 * pulse, fade);
+    blob(el.mid, x0, y0, CELL * 2.2 * pulse, 0.6 * fade);
+    blob(el.core, x0, y0, CELL * 1.4 * pulse, 0.7 * fade);
   }
 
   for (const p of fx.parts) {
@@ -297,14 +303,21 @@ function draw(g: CanvasRenderingContext2D, fx: Fx, v: View) {
       p.x,
       p.y,
       p.s0 + (p.s1 - p.s0) * t,
-      (1 - t) ** 1.2 * (el.dark ? 0.55 : fx.kind === "glow" ? 0.4 : 0.8),
+      (1 - t) ** 1.2 *
+        (el.dark
+          ? 0.55
+          : fx.kind === "glow"
+            ? 0.35
+            : fx.kind === "burn"
+              ? 0.3
+              : 0.5),
     );
   }
   if (fx.kind === "rocket" && fx.boomed && fx.parts.length) {
     // One bright flash where it lands.
     const since =
       fx.age - Math.max(0.25, Math.hypot(x1 - x0, y1 - y0) / (CELL * 14));
-    blob(el.core, x1, y1, CELL * 3.2, 1 - since / 0.3);
+    blob(el.core, x1, y1, CELL * 3.2, 0.7 * (1 - since / 0.3));
   }
 }
 

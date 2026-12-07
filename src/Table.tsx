@@ -980,6 +980,7 @@ function Board({
   const addDrawing = useMutation(api.drawings.add);
   const castFx = useMutation(api.effects.cast);
   const endFx = useMutation(api.effects.end);
+  const moveFx = useMutation(api.effects.move);
   const removeDrawing = useMutation(api.drawings.remove);
   const setDrawingsHidden = useMutation(api.drawings.setHidden);
   const moveDrawings = useMutation(api.drawings.move).withOptimisticUpdate(
@@ -1358,16 +1359,28 @@ function Board({
       ? castFx({ stageId, kind, element, points: [a.x, a.y] })
       : null;
     if (!fx) setAim({ from: [a.x, a.y], to: [a.x, a.y], el });
+    let sent = 0;
     const move = (m: PointerEvent) => {
       b = toBoard(m.clientX, m.clientY);
-      if (!fx) setAim({ from: [a.x, a.y], to: [b.x, b.y], el });
+      if (!fx) return setAim({ from: [a.x, a.y], to: [b.x, b.y], el });
+      fx.pts = [b.x, b.y]; // held: follows my cursor straight away
+      // Others get ~7 updates a second, not one per mouse event.
+      if (performance.now() - sent < 150) return;
+      sent = performance.now();
+      const at = b;
+      void id!.then((effectId) => moveFx({ effectId, ...at })).catch(() => {});
     };
     const up = () => {
       target.removeEventListener("pointermove", move);
       target.removeEventListener("pointerup", up);
       if (fx) {
         fx.ended = true;
-        void id!.then((effectId) => endFx({ effectId })).catch(() => {});
+        // Last position first, so others stop where I let go.
+        void id!
+          .then((effectId) =>
+            moveFx({ effectId, ...b }).then(() => endFx({ effectId })),
+          )
+          .catch(() => {});
         return;
       }
       setAim(null);

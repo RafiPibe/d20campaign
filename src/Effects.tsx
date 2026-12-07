@@ -105,8 +105,11 @@ export function EffectsLayer({
         if (r.userId !== meId && !r.ended)
           play(r.kind, r.element, r.points, r._id);
       }
-      if (r.ended)
-        for (const fx of active) if (fx.rowId === r._id) fx.ended = true;
+      for (const fx of active)
+        if (fx.rowId === r._id) {
+          if (r.ended) fx.ended = true;
+          else if (fx.pts.length === 2) fx.goal = r.points;
+        }
     }
   }, [rows, meId]);
 

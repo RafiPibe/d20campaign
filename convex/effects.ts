@@ -55,6 +55,22 @@ export const cast = mutation({
   },
 });
 
+// Held effects follow the caster's cursor. The caster sends a few updates a second.
+export const move = mutation({
+  args: { effectId: v.id("effects"), x: v.number(), y: v.number() },
+  handler: async (ctx, { effectId, x, y }) => {
+    const e = await ctx.db.get("effects", effectId);
+    if (!e || e.ended) return;
+    const me = await requireMember(ctx, e.campaignId);
+    if (e.userId !== me.userId) throw new ConvexError("Not your effect");
+    if (!Number.isFinite(x) || !Number.isFinite(y) || e.points.length !== 2)
+      throw new ConvexError("Bad spot");
+    await ctx.db.patch("effects", effectId, {
+      points: [Math.round(x), Math.round(y)],
+    });
+  },
+});
+
 export const end = mutation({
   args: { effectId: v.id("effects") },
   handler: async (ctx, { effectId }) => {
