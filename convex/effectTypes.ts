@@ -1,10 +1,21 @@
 // Shared by the server (validation) and the client (the effects panel). Pure.
+// mode: aim = drag from caster to target, hold = lasts while the mouse is down, click = one spot.
 export const EFFECT_KINDS = [
-  { id: "breath", label: "Breath", hold: false },
-  { id: "beam", label: "Beam", hold: false },
-  { id: "rocket", label: "Rocket", hold: false },
-  { id: "burn", label: "Burn", hold: true },
-  { id: "glow", label: "Glow", hold: true },
+  { id: "breath", label: "Breath", mode: "aim" },
+  { id: "beam", label: "Beam", mode: "aim" },
+  { id: "rocket", label: "Rocket", mode: "aim" },
+  { id: "missile", label: "Missile", mode: "aim" },
+  { id: "splatter", label: "Splatter", mode: "aim" },
+  { id: "burn", label: "Burn", mode: "hold" },
+  { id: "glow", label: "Glow", mode: "hold" },
+  { id: "sparkle", label: "Sparkle", mode: "hold" },
+  { id: "shield", label: "Shield", mode: "hold" },
+  { id: "burst", label: "Burst", mode: "hold" },
+  { id: "bubbling", label: "Bubbling", mode: "hold" },
+  { id: "bomb", label: "Bomb", mode: "click" },
+  { id: "explode", label: "Explode", mode: "click" },
+  { id: "nova", label: "Nova", mode: "click" },
+  { id: "pooling", label: "Pooling", mode: "click" },
 ] as const;
 
 // core = hottest centre, mid = body, edge = outer fringe. All three stay in the element's own hue
@@ -103,5 +114,6 @@ export const ELEMENTS = [
 
 export type EffectKind = (typeof EFFECT_KINDS)[number]["id"];
 export type Element = (typeof ELEMENTS)[number]["id"];
-export const isHold = (kind: string) =>
-  EFFECT_KINDS.some((k) => k.id === kind && k.hold);
+export const modeOf = (kind: string) =>
+  EFFECT_KINDS.find((k) => k.id === kind)?.mode ?? "aim";
+export const isHold = (kind: string) => modeOf(kind) === "hold";

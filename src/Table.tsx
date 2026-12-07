@@ -62,7 +62,7 @@ import { TextEntry, TextPanel, TextShape } from "./TextTool";
 import { TurnOrder } from "./TurnOrder";
 import { EffectsLayer, EffectsPanel } from "./Effects";
 import { play as playFx, setAim } from "./fx";
-import { ELEMENTS, isHold } from "../convex/effectTypes";
+import { ELEMENTS, isHold, modeOf } from "../convex/effectTypes";
 import { StageBrowser, type BrowserTab } from "./Stages";
 import { FogEditor, FogPanel } from "./FogTool";
 import { BoardMenu, PingRings, usePings, type MenuSpot } from "./BoardMenu";
@@ -1354,6 +1354,13 @@ function Board({
     const target = e.currentTarget as HTMLElement;
     target.setPointerCapture(e.pointerId);
     let b = a;
+    if (modeOf(kind) === "click") {
+      playFx(kind, element, [a.x, a.y]);
+      void castFx({ stageId, kind, element, points: [a.x, a.y] }).catch(
+        () => {},
+      );
+      return;
+    }
     const fx = isHold(kind) ? playFx(kind, element, [a.x, a.y]) : null;
     const id = fx
       ? castFx({ stageId, kind, element, points: [a.x, a.y] })

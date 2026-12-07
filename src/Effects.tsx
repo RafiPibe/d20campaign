@@ -1,8 +1,9 @@
 import { useQuery } from "convex/react";
-import { useEffect, useRef } from "react";
+import { ChevronDown } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
-import { EFFECT_KINDS, ELEMENTS } from "../convex/effectTypes";
+import { EFFECT_KINDS, ELEMENTS, modeOf } from "../convex/effectTypes";
 import { active, attach, play } from "./fx";
 import { setSettings, useSettings } from "./settings";
 
@@ -12,26 +13,7 @@ export function EffectsPanel() {
   return (
     <div className="flex flex-col gap-4">
       <h2 className="font-medium">Effects</h2>
-      <div
-        className="grid grid-cols-5 gap-1"
-        role="radiogroup"
-        aria-label="Effect type"
-      >
-        {EFFECT_KINDS.map((k) => (
-          <button
-            key={k.id}
-            role="radio"
-            aria-checked={s.fxKind === k.id}
-            onClick={() => setSettings({ fxKind: k.id })}
-            className={`flex h-12 flex-col items-center justify-center rounded-[10px] border text-[13px] transition-colors ${s.fxKind === k.id ? "border-accent bg-raised text-fg" : "border-line text-fg2 hover:text-fg"}`}
-          >
-            {k.label}
-            <span className="text-[11px] text-fg3">
-              {k.hold ? "Hold" : "Aim"}
-            </span>
-          </button>
-        ))}
-      </div>
+      <KindPicker />
       <div
         className="flex flex-wrap gap-1"
         role="radiogroup"
@@ -61,10 +43,75 @@ export function EffectsPanel() {
         ))}
       </div>
       <p className="text-[12px] text-fg3">
-        {EFFECT_KINDS.find((k) => k.id === s.fxKind)?.hold
-          ? "Hold the mouse on the map. Everyone sees it until you let go"
-          : "Drag from the caster to the target. Everyone sees it"}
+        {
+          {
+            hold: "Hold the mouse on the map. Everyone sees it until you let go",
+            aim: "Drag from the caster to the target. Everyone sees it",
+            click: "Click the map. Everyone sees it",
+          }[modeOf(s.fxKind)]
+        }
       </p>
+    </div>
+  );
+}
+
+const MODE = { aim: "Aim", hold: "Hold", click: "Click" } as const;
+
+/** Dropdown of effect kinds, each with how you cast it. */
+function KindPicker() {
+  const { fxKind } = useSettings();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const cur = EFFECT_KINDS.find((k) => k.id === fxKind) ?? EFFECT_KINDS[0];
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: PointerEvent) =>
+      !ref.current?.contains(e.target as Node) && setOpen(false);
+    addEventListener("pointerdown", close, true);
+    return () => removeEventListener("pointerdown", close, true);
+  }, [open]);
+  return (
+    <div ref={ref} className="relative">
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label="Effect type"
+        onClick={() => setOpen((o) => !o)}
+        className="flex h-10 w-full items-center gap-2 rounded-[10px] border border-line bg-deep px-3 text-[14px] transition-colors hover:border-line-strong"
+      >
+        {cur.label}
+        <span className="text-[12px] text-fg3">{MODE[cur.mode]}</span>
+        <ChevronDown
+          size={16}
+          strokeWidth={1.5}
+          className={`ml-auto text-fg3 transition-transform ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+      {open && (
+        <ul
+          role="listbox"
+          aria-label="Effect type"
+          className="absolute inset-x-0 top-full z-10 mt-1 max-h-72 overflow-y-auto rounded-[10px] border border-line bg-card p-1 shadow-[0_8px_24px_rgba(0,0,0,0.4)] motion-safe:animate-[rise_160ms_var(--ease-out)]"
+        >
+          {EFFECT_KINDS.map((k) => (
+            <li key={k.id} role="option" aria-selected={k.id === cur.id}>
+              <button
+                type="button"
+                autoFocus={k.id === cur.id}
+                onClick={() => {
+                  setSettings({ fxKind: k.id });
+                  setOpen(false);
+                }}
+                className={`flex h-9 w-full items-center gap-2 rounded-[6px] px-2 text-left text-[14px] transition-colors hover:bg-raised ${k.id === cur.id ? "bg-raised text-fg" : "text-fg2"}`}
+              >
+                {k.label}
+                <span className="text-[12px] text-fg3">{MODE[k.mode]}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

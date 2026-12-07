@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { requireMember, requireStage, stageAccess } from "./access";
-import { EFFECT_KINDS, ELEMENTS, isHold } from "./effectTypes";
+import { EFFECT_KINDS, ELEMENTS, modeOf } from "./effectTypes";
 
 const KEEP = 20;
 
@@ -33,7 +33,7 @@ export const cast = mutation({
     if (!ELEMENTS.some((e) => e.id === element))
       throw new ConvexError("Unknown element");
     if (
-      points.length !== (isHold(kind) ? 2 : 4) ||
+      points.length !== (modeOf(kind) === "aim" ? 4 : 2) ||
       !points.every(Number.isFinite)
     )
       throw new ConvexError("Bad spot");
