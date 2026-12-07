@@ -83,6 +83,7 @@ export default defineSchema({
     folder: v.optional(v.string()),
     imageId: v.optional(v.id("_storage")),
     frame: v.optional(tokenFrameValidator),
+    showName: v.optional(v.boolean()), // name label always visible under its tokens
     controllers: v.array(v.id("users")),
   }).index("by_campaignId", ["campaignId"]),
   // Map layer: pictures the DM places, moves and resizes. Position and size in board pixels.

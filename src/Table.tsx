@@ -1845,7 +1845,7 @@ function Board({
                 className="size-full"
               />
               <span
-                className={`pointer-events-none absolute top-full mt-1 rounded-[6px] bg-deep/90 px-2 py-0.5 text-[16px] whitespace-nowrap transition-opacity ${isSel || d ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
+                className={`pointer-events-none absolute top-full mt-1 rounded-[6px] bg-deep/90 px-2 py-0.5 text-[16px] whitespace-nowrap transition-opacity ${isSel || d || t.showName ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
               >
                 {t.name}
                 {t.hidden && <span className="text-fg3"> · GM</span>}

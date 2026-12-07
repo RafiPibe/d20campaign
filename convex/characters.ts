@@ -69,9 +69,13 @@ export const update = mutation({
     name: v.optional(v.string()),
     folder: v.optional(v.string()), // "" moves it out of any folder
     frame: v.optional(tokenFrameValidator),
+    showName: v.optional(v.boolean()),
     controllers: v.optional(v.array(v.id("users"))),
   },
-  handler: async (ctx, { characterId, name, folder, frame, controllers }) => {
+  handler: async (
+    ctx,
+    { characterId, name, folder, frame, showName, controllers },
+  ) => {
     const c = await loadForDm(ctx, characterId);
     if (controllers) {
       for (const userId of controllers) {
@@ -91,6 +95,7 @@ export const update = mutation({
         folder: folder.trim().slice(0, 40) || undefined,
       }),
       ...(frame !== undefined && { frame }),
+      ...(showName !== undefined && { showName }),
       ...(controllers && { controllers: [...new Set(controllers)] }),
     });
   },

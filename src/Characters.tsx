@@ -261,6 +261,16 @@ function CharacterEditor({
         value={c.frame}
         onChange={(frame) => save({ characterId: c._id, frame })}
       />
+      <label className="flex cursor-pointer items-center gap-2 text-[13px] text-fg2">
+        <input
+          type="checkbox"
+          role="switch"
+          className="size-4 accent-[var(--color-accent)]"
+          checked={c.showName ?? false}
+          onChange={(e) => save({ characterId: c._id, showName: e.target.checked })}
+        />
+        Always show name on the map
+      </label>
       <Field label="Name">
         <input
           value={name}
