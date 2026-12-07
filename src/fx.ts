@@ -658,8 +658,29 @@ function drawSplats(g: CanvasRenderingContext2D, fx: Fx, v: View) {
     const core = parts[0]; // the splat's centre drop is pushed first
     const t = core.age / core.life;
     const grow = Math.min(1, core.age / 0.08) ** 0.5; // splashes out fast on impact
-    sg.setTransform(g.getTransform());
-    sg.clearRect(0, 0, scratch.width, scratch.height);
+    // Only the puddle's own patch is cleared and copied, not the whole screen: full-screen
+    // passes per splat per frame dragged every other effect down to a crawl.
+    let [l, tp, r, bt] = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const p of parts) {
+      const [bx, by] = S(p.x, p.y);
+      const reach = (p.s0 + p.s1) * v.s;
+      l = Math.min(l, bx - reach);
+      tp = Math.min(tp, by - reach);
+      r = Math.max(r, bx + reach);
+      bt = Math.max(bt, by + reach);
+    }
+    const m = g.getTransform();
+    const box = [
+      Math.max(0, Math.floor(l * m.a + m.e)),
+      Math.max(0, Math.floor(tp * m.d + m.f)),
+      Math.min(scratch.width, Math.ceil(r * m.a + m.e)),
+      Math.min(scratch.height, Math.ceil(bt * m.d + m.f)),
+    ];
+    const [bw, bh] = [box[2] - box[0], box[3] - box[1]];
+    if (bw <= 0 || bh <= 0) continue; // off screen
+    sg.setTransform(1, 0, 0, 1, 0, 0);
+    sg.clearRect(box[0], box[1], bw, bh);
+    sg.setTransform(m);
     sg.globalCompositeOperation = "source-over";
     sg.fillStyle = el.id === "magic" ? RAINBOW[core.hue] : el.mid;
     for (const p of parts) {
@@ -711,7 +732,7 @@ function drawSplats(g: CanvasRenderingContext2D, fx: Fx, v: View) {
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalCompositeOperation = "source-over";
     g.globalAlpha = (t < 0.6 ? 1 : (1 - t) / 0.4) * 0.86;
-    g.drawImage(scratch, 0, 0);
+    g.drawImage(scratch, box[0], box[1], bw, bh, box[0], box[1], bw, bh);
     g.restore();
   }
 }
