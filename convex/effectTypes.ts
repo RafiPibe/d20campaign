@@ -89,9 +89,9 @@ export const ELEMENTS = [
   {
     id: "smoke",
     label: "Smoke",
-    core: "#c9c6c0",
-    mid: "#8d8a85",
-    edge: "#55524e",
+    core: "#ffffff",
+    mid: "#e6e3de",
+    edge: "#b4b0aa",
     dark: true,
   },
   {

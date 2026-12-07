@@ -143,49 +143,65 @@ function step(fx: Fx, dt: number, density: number) {
         s1: CELL * rand(1, 1.5) * big,
       };
     });
-  // A splat on the ground: a blob with droplets flung round it. Splatter and pooling.
-  // A liquid splat: a solid puddle, droplets and streaks flung out from it. All parts share
-  // one life and one group, so the puddle fades as a whole. Splatter and pooling.
+  // A liquid splat: one puddle with an uneven edge (a core plus lobes round it), tapered
+  // streaks flung outward, and loose droplets. All parts share one life and group, so the
+  // puddle fades as a whole. Splatter and pooling.
   const splat = (x: number, y: number, k: number) => {
     const grp = Math.random();
-    const base = { vx: 0, vy: 0, life: 2.4, flat: true, grp };
-    emit(fx, 7, () => {
-      const a = rand(0, Math.PI * 2);
-      const r = rand(0, 0.3) * CELL * k;
-      const d = rand(0.56, 0.96) * CELL * k;
-      return {
+    const base = { vx: 0, vy: 0, life: 2.6, flat: true, grp };
+    const core = CELL * 0.84 * k;
+    fx.parts.push({
+      ...base,
+      x,
+      y,
+      s0: core,
+      s1: core,
+      age: 0,
+      hue: (Math.random() * 12) | 0,
+    });
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 + rand(-0.15, 0.15);
+      const r = rand(0.22, 0.4) * CELL * k;
+      const d = rand(0.2, 0.42) * CELL * k;
+      fx.parts.push({
         ...base,
         x: x + Math.cos(a) * r,
         y: y + Math.sin(a) * r,
         s0: d,
         s1: d,
-      };
-    });
-    emit(fx, 7, () => {
+        age: 0,
+        hue: 0,
+      });
+    }
+    for (let i = 0; i < 8; i++) {
       const a = rand(0, Math.PI * 2);
-      const r = rand(0.35, 0.8) * CELL * k;
-      const len = rand(0.35, 0.65) * CELL * k;
-      return {
+      const r = CELL * 0.3 * k;
+      // Streak: starts at the puddle's edge and thins to a point.
+      fx.parts.push({
         ...base,
         x: x + Math.cos(a) * r,
         y: y + Math.sin(a) * r,
-        s0: len,
-        s1: len * 0.28,
+        s0: rand(0.3, 0.75) * CELL * k,
+        s1: rand(0.07, 0.12) * CELL * k,
         ang: a,
-      };
-    });
-    emit(fx, 12, () => {
+        age: 0,
+        hue: 0,
+      });
+    }
+    for (let i = 0; i < 14; i++) {
       const a = rand(0, Math.PI * 2);
-      const r = rand(0.7, 1.35) * CELL * k;
-      const d = rand(0.08, 0.2) * CELL * k;
-      return {
+      const r = rand(0.7, 1.5) * CELL * k;
+      const d = rand(0.04, 0.16) * CELL * k;
+      fx.parts.push({
         ...base,
         x: x + Math.cos(a) * r,
         y: y + Math.sin(a) * r,
         s0: d,
         s1: d,
-      };
-    });
+        age: 0,
+        hue: 0,
+      });
+    }
   };
   const travel = Math.max(
     0.25,
@@ -616,8 +632,9 @@ function draw(g: CanvasRenderingContext2D, fx: Fx, v: View) {
   }
 }
 
-// Splats are solid liquid: each puddle is drawn whole on a scratch canvas (rim, body, shine)
-// and laid on the map at one opacity, so overlapping drops merge instead of stacking.
+// Splats are liquid: each puddle is drawn whole on a scratch canvas, shaded darker where it's
+// thick, given a soft sheen, and laid on the map slightly see-through. Overlapping drops merge
+// instead of stacking.
 let scratch: HTMLCanvasElement | null = null;
 function drawSplats(g: CanvasRenderingContext2D, fx: Fx, v: View) {
   const groups = new Map<number, Part[]>();
@@ -631,57 +648,64 @@ function drawSplats(g: CanvasRenderingContext2D, fx: Fx, v: View) {
   }
   const sg = scratch.getContext("2d")!;
   const { el } = fx;
+  const S = (x: number, y: number) => [x * v.s + v.x, y * v.s + v.y] as const;
   for (const parts of groups.values()) {
-    const { age, life, hue } = parts[0];
-    const t = age / life;
-    const grow = Math.min(1, age / 0.08) ** 0.5; // splashes out fast on impact
+    const core = parts[0]; // the splat's centre drop is pushed first
+    const t = core.age / core.life;
+    const grow = Math.min(1, core.age / 0.08) ** 0.5; // splashes out fast on impact
     sg.setTransform(g.getTransform());
     sg.clearRect(0, 0, scratch.width, scratch.height);
-    const body = el.id === "magic" ? RAINBOW[hue] : el.mid;
-    for (const [color, k] of [
-      [el.edge, 1.14],
-      [body, 1],
-    ] as const) {
-      sg.fillStyle = color;
-      for (const p of parts) {
-        const sx = p.x * v.s + v.x;
-        const sy = p.y * v.s + v.y;
-        sg.beginPath();
-        if (p.ang !== undefined)
-          sg.ellipse(
-            sx,
-            sy,
-            (p.s0 / 2) * k * grow * v.s,
-            (p.s1 / 2) * k * grow * v.s,
-            p.ang,
-            0,
-            Math.PI * 2,
-          );
-        else sg.arc(sx, sy, (p.s0 / 2) * k * grow * v.s, 0, Math.PI * 2);
-        sg.fill();
+    sg.globalCompositeOperation = "source-over";
+    sg.fillStyle = el.id === "magic" ? RAINBOW[core.hue] : el.mid;
+    for (const p of parts) {
+      const [bx, by] = S(p.x, p.y);
+      sg.beginPath();
+      if (p.ang === undefined) {
+        sg.arc(bx, by, (p.s0 / 2) * grow * v.s, 0, Math.PI * 2);
+      } else {
+        // Teardrop: round at the puddle, tapering to a point.
+        const len = p.s0 * grow * v.s;
+        const w = p.s1 * v.s;
+        const [ux, uy] = [Math.cos(p.ang), Math.sin(p.ang)];
+        const [nx, ny] = [-uy, ux];
+        sg.moveTo(bx + nx * w, by + ny * w);
+        sg.quadraticCurveTo(
+          bx + ux * len * 0.5 + nx * w * 0.5,
+          by + uy * len * 0.5 + ny * w * 0.5,
+          bx + ux * len,
+          by + uy * len,
+        );
+        sg.quadraticCurveTo(
+          bx + ux * len * 0.5 - nx * w * 0.5,
+          by + uy * len * 0.5 - ny * w * 0.5,
+          bx - nx * w,
+          by - ny * w,
+        );
+        sg.arc(bx, by, w, p.ang - Math.PI / 2, p.ang + Math.PI / 2, true);
       }
+      sg.fill();
     }
-    // A small wet shine on the biggest drop.
-    const big = parts.reduce(
-      (m, p) => (p.s0 > m.s0 && p.ang === undefined ? p : m),
-      parts[0],
-    );
-    sg.globalAlpha = 0.45;
-    sg.fillStyle = el.core;
-    sg.beginPath();
-    sg.arc(
-      (big.x - big.s0 * 0.18) * v.s + v.x,
-      (big.y - big.s0 * 0.18) * v.s + v.y,
-      big.s0 * 0.14 * grow * v.s,
-      0,
-      Math.PI * 2,
-    );
-    sg.fill();
-    sg.globalAlpha = 1;
+    // Shading stays inside the liquid: darker where it pools thick, a soft sheen up and left.
+    sg.globalCompositeOperation = "source-atop";
+    const [cx, cy] = S(core.x, core.y);
+    const R = core.s0 * v.s * grow;
+    const depth = sg.createRadialGradient(cx, cy, 0, cx, cy, R * 0.9);
+    depth.addColorStop(0, el.edge + "aa");
+    depth.addColorStop(1, el.edge + "00");
+    sg.fillStyle = depth;
+    sg.fillRect(cx - R, cy - R, R * 2, R * 2);
+    const hx = cx - R * 0.2;
+    const hy = cy - R * 0.22;
+    const shine = sg.createRadialGradient(hx, hy, 0, hx, hy, R * 0.3);
+    shine.addColorStop(0, el.core + "80");
+    shine.addColorStop(1, el.core + "00");
+    sg.fillStyle = shine;
+    sg.fillRect(hx - R, hy - R, R * 2, R * 2);
+    sg.globalCompositeOperation = "source-over";
     g.save();
     g.setTransform(1, 0, 0, 1, 0, 0);
     g.globalCompositeOperation = "source-over";
-    g.globalAlpha = (t < 0.6 ? 1 : (1 - t) / 0.4) * 0.92;
+    g.globalAlpha = (t < 0.6 ? 1 : (1 - t) / 0.4) * 0.86;
     g.drawImage(scratch, 0, 0);
     g.restore();
   }
