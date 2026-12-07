@@ -218,7 +218,9 @@ export function Table({
           active={tool === "select"}
           onClick={() => {
             setTool("select");
-            if (panel === "draw" || panel === "fog") setPanel(null); // their windows belong to their tools
+            // Picking Select or Pan closes any open window.
+            setPanel(null);
+            setBrowser(null);
           }}
         >
           <MousePointer2 size={18} strokeWidth={1.5} />
@@ -226,7 +228,11 @@ export function Table({
         <RailButton
           label="Pan the map (or hold Space, or drag with the right mouse button)"
           active={tool === "pan"}
-          onClick={() => setTool("pan")}
+          onClick={() => {
+            setTool("pan");
+            setPanel(null);
+            setBrowser(null);
+          }}
         >
           <Hand size={18} strokeWidth={1.5} />
         </RailButton>
