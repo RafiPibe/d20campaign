@@ -21,10 +21,10 @@ export const create = mutation({
         .take(MAX_STAGES)
     ).length;
     if (count >= MAX_STAGES)
-      throw new ConvexError(`A campaign holds ${MAX_STAGES} stages`);
+      throw new ConvexError(`A campaign holds ${MAX_STAGES} scenes`);
     return await ctx.db.insert("stages", {
       campaignId,
-      name: cleanName(name) || `Stage ${count + 1}`,
+      name: cleanName(name) || `Scene ${count + 1}`,
       folder: folder?.trim().slice(0, 40) || undefined,
       gridCells: 30,
     });
@@ -41,7 +41,7 @@ export const update = mutation({
   handler: async (ctx, { stageId, name, folder }) => {
     await requireStage(ctx, stageId, "dm");
     if (name !== undefined && !cleanName(name))
-      throw new ConvexError("Name the stage");
+      throw new ConvexError("Name the scene");
     await ctx.db.patch("stages", stageId, {
       ...(name !== undefined && { name: cleanName(name) }),
       ...(folder !== undefined && {
@@ -82,7 +82,7 @@ export const remove = mutation({
     const campaign = await ctx.db.get("campaigns", stage.campaignId);
     if (campaign?.playerStageId === stageId)
       throw new ConvexError(
-        "Players are on this stage. Move them to another one first",
+        "Players are on this scene. Move them to another one first",
       );
     for (const table of ["tokens", "drawings", "fog", "pings"] as const) {
       const rows = await ctx.db

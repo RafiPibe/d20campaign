@@ -53,7 +53,7 @@ export async function requireStage(
   role?: "dm",
 ) {
   const a = await stageAccess(ctx, stageId, role);
-  if (!a) throw new ConvexError("That stage is gone");
-  if (!a.open) throw new ConvexError("That stage isn't open to players");
+  if (!a) throw new ConvexError("That scene is gone");
+  if (!a.open) throw new ConvexError("That scene isn't open to players");
   return a;
 }

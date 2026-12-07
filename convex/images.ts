@@ -56,7 +56,7 @@ export const add = mutation({
         .take(MAX_IMAGES)
     ).length;
     if (count >= MAX_IMAGES)
-      throw new ConvexError(`A stage can hold ${MAX_IMAGES} images`);
+      throw new ConvexError(`A scene can hold ${MAX_IMAGES} images`);
     return await ctx.db.insert("images", {
       campaignId: stage.campaignId,
       stageId,

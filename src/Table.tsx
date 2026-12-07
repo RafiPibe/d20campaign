@@ -286,7 +286,7 @@ export function Table({
         </RailButton>
         {isDm && (
           <RailButton
-            label="Stages and map images: browse, organise in folders, upload, move the players"
+            label="Scenes and images: browse, organise in folders, upload, move the players"
             active={browser !== null}
             onClick={() => setBrowser(browser ? null : "stages")}
           >
@@ -314,7 +314,7 @@ export function Table({
                     "map",
                     "Map",
                     MapIcon,
-                    "Map images: move, resize, lock, crop",
+                    "Images: move, resize, lock, crop",
                   ],
                 ] as const
               ).map(([id, label, Icon, hint]) => (
@@ -344,7 +344,7 @@ export function Table({
       <div className="relative min-h-0" ref={mapArea}>
         {!stage && (
           <p className="absolute inset-0 grid place-items-center text-fg3">
-            Waiting for the DM to open a stage
+            Waiting for the DM to open a scene
           </p>
         )}
         {isDm && stage && browser && (
@@ -393,7 +393,7 @@ export function Table({
             onClick={() => setBrowser("images")}
           >
             <ImageUp size={16} strokeWidth={1.5} />
-            Add map images
+            Add images
           </Button>
         )}
         {panel === "draw" && stage && (

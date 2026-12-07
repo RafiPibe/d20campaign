@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "convex/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Bookmark,
   Folder,
@@ -43,7 +43,7 @@ type Item = {
 };
 
 // DM's browser, Roll20-pages style: folders on the left, cards with thumbnails, search.
-// "Stages" opens stages and moves the players' bookmark; "Map images" is the picture
+// "Scenes" opens scenes (stages in code) and moves the players' bookmark; "Images" is the picture
 // library (upload, organise, click to place on the stage being viewed).
 export function StageBrowser({
   campaignId,
@@ -188,6 +188,73 @@ export function StageBrowser({
       onPick(it.id as Id<"stages">); // the window stays open while the stage fades over
     }
   };
+  const renameItem = (it: Item) => {
+    const name = prompt("Name", it.name);
+    if (!name?.trim()) return;
+    void (
+      images
+        ? updatePic({ libraryId: it.id as Id<"library">, name })
+        : updateStage({ stageId: it.id as Id<"stages">, name })
+    ).catch(fail);
+  };
+  const deleteItem = (it: Item) => {
+    if (
+      !confirm(
+        images
+          ? `Remove "${it.name}" from the library?`
+          : `Delete "${it.name}" and everything on it?`,
+      )
+    )
+      return;
+    if (images)
+      void removePic({ libraryId: it.id as Id<"library"> }).catch(fail);
+    else
+      void removeStage({ stageId: it.id as Id<"stages"> })
+        .then(() => it.id === current && onPick(null))
+        .catch(fail);
+  };
+  // A folder is just a name its items share, so renaming or deleting it updates each item.
+  // Deleting keeps the items: they move back to All.
+  const renameFolder = (f: string) => {
+    const to = prompt("Folder name", f)?.trim().slice(0, 40);
+    if (!to || to === f) return;
+    for (const it of items) if (it.folder === f) moveTo(it.id, to);
+    setExtraFolders((list) => list.map((x) => (x === f ? to : x)));
+    if (folder === f) setFolder(to);
+  };
+  const deleteFolder = (f: string) => {
+    if (
+      !confirm(
+        `Delete the folder "${f}"? Its ${count(f)} item(s) move back to All.`,
+      )
+    )
+      return;
+    for (const it of items) if (it.folder === f) moveTo(it.id, "");
+    setExtraFolders((list) => list.filter((x) => x !== f));
+    if (folder === f) setFolder(null);
+  };
+  // Right-click menu, positioned inside the dialog (which is zoomed with the HUD scale).
+  const dialog = useRef<HTMLDivElement>(null);
+  const [menu, setMenu] = useState<{
+    left: number;
+    top: number;
+    folder?: string;
+    item?: Item;
+  } | null>(null);
+  const openMenu = (
+    e: React.MouseEvent,
+    target: { folder?: string; item?: Item },
+  ) => {
+    e.preventDefault();
+    const el = dialog.current!;
+    const box = el.getBoundingClientRect();
+    const zoom = box.width / el.offsetWidth || 1;
+    setMenu({
+      left: (e.clientX - box.left) / zoom,
+      top: (e.clientY - box.top) / zoom,
+      ...target,
+    });
+  };
   const iconBtn =
     "grid size-7 place-items-center rounded-[6px] bg-deep/80 text-fg2 backdrop-blur-sm hover:text-fg";
   const tabBtn = (t: BrowserTab, label: string) => (
@@ -203,10 +270,14 @@ export function StageBrowser({
 
   return (
     <div
+      ref={dialog}
       role="dialog"
-      aria-label="Stages and map images"
+      aria-label="Scenes and images"
       className="hud absolute inset-x-3 top-3 z-40 flex max-h-[78%] flex-col overflow-hidden rounded-[14px] border border-line bg-card shadow-[0_12px_32px_rgba(0,0,0,0.5)] motion-safe:animate-[rise_200ms_var(--ease-out)]"
-      onPointerDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        setMenu(null);
+      }}
     >
       <header className="flex items-center gap-3 border-b border-line px-4 py-3">
         <span className="h-8 w-12 shrink-0 overflow-hidden rounded-[6px] bg-raised">
@@ -224,13 +295,13 @@ export function StageBrowser({
         {/* Keyed by stage so the inputs show each stage's own size. */}
         <SizeForm key={current} stageId={current} size={size} onError={fail} />
         <div role="tablist" className="ml-2 flex rounded-[8px] bg-raised p-0.5">
-          {tabBtn("stages", "Stages")}
-          {tabBtn("images", "Map images")}
+          {tabBtn("stages", "Scenes")}
+          {tabBtn("images", "Images")}
         </div>
         <span className="flex-1" />
         <label
           className="flex h-9 items-center gap-2 rounded-[10px] border border-line bg-raised pr-1 pl-2.5 text-[13px]"
-          title="The stage every player sees"
+          title="The scene every player sees"
         >
           <Bookmark
             key={playerStageId}
@@ -278,7 +349,7 @@ export function StageBrowser({
       <div className="flex items-center gap-2 px-4 py-3">
         <button
           title={
-            images ? "New folder" : "New folder (starts with one new stage)"
+            images ? "New folder" : "New folder (starts with one new scene)"
           }
           aria-label="New folder"
           className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-accent text-deep hover:opacity-90"
@@ -301,7 +372,7 @@ export function StageBrowser({
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={images ? "Search map images" : "Search stages"}
+            placeholder={images ? "Search images" : "Search scenes"}
             className="h-full min-w-0 flex-1 border-0 bg-transparent p-0 text-[14px] outline-none"
           />
         </label>
@@ -339,7 +410,7 @@ export function StageBrowser({
             }
           >
             <Plus size={16} strokeWidth={2} />
-            Create stage
+            Create scene
           </button>
         )}
       </div>
@@ -359,6 +430,7 @@ export function StageBrowser({
             <button
               key={f}
               onClick={() => setFolder(f)}
+              onContextMenu={(e) => openMenu(e, { folder: f })}
               {...dropProps(f)}
               className={`flex h-8 w-full items-center gap-2 rounded-[8px] px-2 text-left text-[13px] ${folder === f && !q ? "bg-raised text-fg" : "text-fg2 hover:bg-raised"} ${dropRing(f)}`}
             >
@@ -381,14 +453,15 @@ export function StageBrowser({
               ? `Matching “${query.trim()}”`
               : (folder ??
                 (images
-                  ? "All map images. Click one to place it on this stage"
-                  : "All stages"))}
+                  ? "All images. Click one to place it on this scene"
+                  : "All scenes"))}
           </p>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))] gap-3">
             {folderCards.map((f) => (
               <button
                 key={`folder-${f}`}
                 onClick={() => setFolder(f)}
+                onContextMenu={(e) => openMenu(e, { folder: f })}
                 {...dropProps(f)}
                 className={`flex flex-col gap-1.5 rounded-[10px] border border-line p-1.5 text-left hover:bg-raised ${dropRing(f)}`}
               >
@@ -414,6 +487,7 @@ export function StageBrowser({
                 <div
                   key={it.id}
                   draggable
+                  onContextMenu={(e) => openMenu(e, { item: it })}
                   onDragStart={(e) => {
                     e.dataTransfer.setData(DRAG, it.id);
                     e.dataTransfer.effectAllowed = "move";
@@ -425,7 +499,7 @@ export function StageBrowser({
                     className="flex flex-col gap-1.5 text-left"
                     title={
                       images
-                        ? `Place ${it.name} on this stage`
+                        ? `Place ${it.name} on this scene`
                         : `Open ${it.name}`
                     }
                   >
@@ -482,21 +556,7 @@ export function StageBrowser({
                     <button
                       title="Rename"
                       className={iconBtn}
-                      onClick={() => {
-                        const name = prompt("Name", it.name);
-                        if (!name?.trim()) return;
-                        void (
-                          images
-                            ? updatePic({
-                                libraryId: it.id as Id<"library">,
-                                name,
-                              })
-                            : updateStage({
-                                stageId: it.id as Id<"stages">,
-                                name,
-                              })
-                        ).catch(fail);
-                      }}
+                      onClick={() => renameItem(it)}
                     >
                       <Pencil size={14} strokeWidth={1.5} />
                     </button>
@@ -517,28 +577,11 @@ export function StageBrowser({
                       <button
                         title={
                           images
-                            ? "Remove from library (copies already on stages stay)"
-                            : "Delete stage and everything on it"
+                            ? "Remove from library (copies already on scenes stay)"
+                            : "Delete scene and everything on it"
                         }
                         className={`${iconBtn} hover:text-neg`}
-                        onClick={() => {
-                          if (
-                            !confirm(
-                              images
-                                ? `Remove "${it.name}" from the library?`
-                                : `Delete "${it.name}" and everything on it?`,
-                            )
-                          )
-                            return;
-                          if (images)
-                            void removePic({
-                              libraryId: it.id as Id<"library">,
-                            }).catch(fail);
-                          else
-                            void removeStage({ stageId: it.id as Id<"stages"> })
-                              .then(() => isCurrent && onPick(null))
-                              .catch(fail);
-                        }}
+                        onClick={() => deleteItem(it)}
                       >
                         <Trash2 size={14} strokeWidth={1.5} />
                       </button>
@@ -553,12 +596,72 @@ export function StageBrowser({
               {q
                 ? "Nothing matches"
                 : images
-                  ? "No map images here yet. Upload some"
-                  : "No stages here yet"}
+                  ? "No images here yet. Upload some"
+                  : "No scenes here yet"}
             </p>
           )}
         </main>
       </div>
+      {menu && (
+        <div
+          role="menu"
+          className="absolute z-10 min-w-36 rounded-[10px] border border-line bg-card p-1 shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+          style={{ left: menu.left, top: menu.top }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          {(
+            [
+              [
+                "Rename",
+                Pencil,
+                () =>
+                  menu.folder
+                    ? renameFolder(menu.folder)
+                    : menu.item && renameItem(menu.item),
+              ],
+              [
+                menu.folder
+                  ? "Delete folder"
+                  : images
+                    ? "Remove from library"
+                    : "Delete scene",
+                Trash2,
+                () =>
+                  menu.folder
+                    ? deleteFolder(menu.folder)
+                    : menu.item && deleteItem(menu.item),
+              ],
+            ] as const
+          ).map(([label, Icon, run]) => {
+            const locked =
+              !menu.folder &&
+              !images &&
+              menu.item?.id === playerStageId &&
+              label !== "Rename";
+            return (
+              <button
+                key={label}
+                role="menuitem"
+                disabled={locked}
+                title={
+                  locked
+                    ? "Players are on this scene. Move them first"
+                    : undefined
+                }
+                onClick={() => {
+                  setMenu(null);
+                  run();
+                }}
+                className={`flex h-8 w-full items-center gap-2 rounded-[6px] px-2 text-left text-[13px] enabled:hover:bg-raised disabled:text-fg3/60 ${label === "Rename" ? "text-fg" : "text-neg"}`}
+              >
+                <Icon size={14} strokeWidth={1.5} />
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

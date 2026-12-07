@@ -58,7 +58,7 @@ export const create = mutation({
     });
     const stageId = await ctx.db.insert("stages", {
       campaignId,
-      name: "Stage 1",
+      name: "Scene 1",
       gridCells: 30,
     });
     await ctx.db.patch("campaigns", campaignId, { playerStageId: stageId });
