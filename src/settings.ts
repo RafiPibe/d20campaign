@@ -14,6 +14,7 @@ export type Settings = {
   measureShape: "line" | "square" | "circle" | "cone";
   measureSnap: "center" | "corner" | "none";
   measureFade: "instant" | "linger";
+  measurePrivate: boolean; // keep my measuring to myself
   coneAngle: number;
   coneEnd: "flat" | "rounded";
   hudScale: number; // 0.5..1.5
@@ -38,6 +39,7 @@ const DEFAULTS: Settings = {
   measureShape: "line",
   measureSnap: "center",
   measureFade: "instant",
+  measurePrivate: false,
   coneAngle: 60,
   coneEnd: "flat",
   hudScale: 1,

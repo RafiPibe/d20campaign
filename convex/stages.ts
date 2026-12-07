@@ -91,6 +91,11 @@ export const remove = mutation({
         .take(1000);
       for (const r of rows) await ctx.db.delete(table, r._id);
     }
+    const measures = await ctx.db
+      .query("measures")
+      .withIndex("by_stageId_and_userId", (q) => q.eq("stageId", stageId))
+      .take(100);
+    for (const r of measures) await ctx.db.delete("measures", r._id);
     const images = await ctx.db
       .query("images")
       .withIndex("by_stageId", (q) => q.eq("stageId", stageId))

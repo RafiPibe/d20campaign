@@ -14,6 +14,29 @@ export const rollValidator = v.object({
   total: v.number(),
 });
 
+const point = v.object({ x: v.number(), y: v.number() });
+// A measure in progress, as the measuring tool draws it (board pixels).
+export const measurementValidator = v.object({
+  start: point,
+  end: point,
+  waypoints: v.array(point),
+  opts: v.object({
+    measureShape: v.union(
+      v.literal("line"),
+      v.literal("square"),
+      v.literal("circle"),
+      v.literal("cone"),
+    ),
+    measureSnap: v.union(
+      v.literal("center"),
+      v.literal("corner"),
+      v.literal("none"),
+    ),
+    coneAngle: v.number(),
+    coneEnd: v.union(v.literal("flat"), v.literal("rounded")),
+  }),
+});
+
 export const tokenFrameValidator = v.union(
   v.literal("gold"),
   v.literal("silver"),
@@ -162,6 +185,14 @@ export default defineSchema({
       "userId",
       "undone",
     ]),
+  // What each person is measuring right now, one row per person per stage, so others see it.
+  measures: defineTable({
+    campaignId: v.id("campaigns"),
+    stageId: v.id("stages"),
+    userId: v.id("users"),
+    color: v.string(),
+    m: measurementValidator,
+  }).index("by_stageId_and_userId", ["stageId", "userId"]),
   // Pings everyone sees briefly; only the newest few are kept.
   pings: defineTable({
     campaignId: v.id("campaigns"),

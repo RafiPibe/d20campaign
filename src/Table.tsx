@@ -716,6 +716,14 @@ function Board({
   const settings = useSettings();
   // Measure tool: the shape being drawn, and the last one if Fade is set to Linger.
   const [measuring, setMeasuring] = useState<Measurement | null>(null);
+  // Other people's live measures on this stage, and sharing mine (unless set to private).
+  const sharedMeasures = useQuery(api.measures.list, { stageId });
+  const shareMeasure = useMutation(api.measures.set);
+  const clearMeasure = useMutation(api.measures.clear);
+  useEffect(
+    () => () => void clearMeasure({ stageId }).catch(() => {}),
+    [clearMeasure, stageId],
+  );
   const drawings = useQuery(api.drawings.list, { stageId });
   const fog = useQuery(api.fog.list, { stageId });
   // Fog is drawn only over the part of the board on screen. A board-wide fog mask gets
@@ -1145,10 +1153,28 @@ function Board({
     };
     setLingering(null);
     setMeasuring(cur);
+    // Send the measure to others at most every 80 ms while dragging.
+    const share = !settings.measurePrivate;
+    let sentAt = 0;
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const send = () => {
+      if (!share) return;
+      clearTimeout(pending);
+      const go = () => {
+        sentAt = performance.now();
+        void shareMeasure({ stageId, m: cur }).catch(() => {});
+      };
+      const wait = 80 - (performance.now() - sentAt);
+      if (wait <= 0) go();
+      else pending = setTimeout(go, wait);
+    };
+    if (!share) void clearMeasure({ stageId }).catch(() => {}); // drop a lingering shared one
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
-    const move = (m: PointerEvent) =>
+    const move = (m: PointerEvent) => {
       setMeasuring((cur = { ...cur, end: snap(m.clientX, m.clientY) }));
+      send();
+    };
     // Right-click while dragging a line adds a turn (it arrives as mousedown, not pointerdown).
     const turn = (m: MouseEvent) => {
       if (m.button !== 2) return;
@@ -1161,6 +1187,7 @@ function Board({
         setMeasuring(
           (cur = { ...cur, waypoints: [...cur.waypoints, cur.end] }),
         );
+      send();
     };
     const noMenu = (m: Event) => m.preventDefault();
     addEventListener("mousedown", turn, true);
@@ -1171,8 +1198,15 @@ function Board({
       removeEventListener("mousedown", turn, true);
       setTimeout(() => removeEventListener("contextmenu", noMenu, true), 0);
       setMeasuring(null);
+      clearTimeout(pending);
       const moved = cur.end.x !== cur.start.x || cur.end.y !== cur.start.y;
-      if (settings.measureFade === "linger" && moved) setLingering(cur);
+      const linger = settings.measureFade === "linger" && moved;
+      if (linger) setLingering(cur);
+      // Others keep seeing it only if it lingers for me too.
+      if (share)
+        void (
+          linger ? shareMeasure({ stageId, m: cur }) : clearMeasure({ stageId })
+        ).catch(() => {});
     };
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", end);
@@ -1982,6 +2016,17 @@ function Board({
               </div>
             );
           })()}
+        {sharedMeasures
+          ?.filter((r) => r.userId !== campaign.me.userId)
+          .map((r) => (
+            <MeasureOverlay
+              key={r._id}
+              m={r.m}
+              s={view.s}
+              cell={CELL}
+              color={r.color}
+            />
+          ))}
         {(measuring ?? lingering) && (
           <MeasureOverlay
             m={(measuring ?? lingering)!}

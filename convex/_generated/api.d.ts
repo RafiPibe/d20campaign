@@ -18,6 +18,7 @@ import type * as fog from "../fog.js";
 import type * as history from "../history.js";
 import type * as images from "../images.js";
 import type * as library from "../library.js";
+import type * as measures from "../measures.js";
 import type * as messages from "../messages.js";
 import type * as migrations from "../migrations.js";
 import type * as pings from "../pings.js";
@@ -43,6 +44,7 @@ declare const fullApi: ApiFromModules<{
   history: typeof history;
   images: typeof images;
   library: typeof library;
+  measures: typeof measures;
   messages: typeof messages;
   migrations: typeof migrations;
   pings: typeof pings;
