@@ -343,11 +343,8 @@ export function Table({
           />
         )}
         {stage && (
-          // Keyed by stage: switching remounts the board, which fades in.
-          <div
-            key={stage._id}
-            className="absolute inset-0 motion-safe:animate-[fade-in_350ms_var(--ease-out)]"
-          >
+          // Keyed by stage: switching remounts the board.
+          <div key={stage._id} className="absolute inset-0">
             <Board
               campaignId={campaignId}
               stage={stage}
@@ -359,6 +356,14 @@ export function Table({
               onSwitchToTokens={() => setLayer("tokens")}
             />
           </div>
+        )}
+        {stage && (
+          // Remounts with each stage: covers the board while it loads, then fades out.
+          <div
+            key={`veil-${stage._id}`}
+            aria-hidden
+            className="pointer-events-none absolute inset-0 z-[25] bg-page opacity-0 motion-safe:animate-[stage-veil_1100ms_ease-out]"
+          />
         )}
         <DiceTray message={rolls.current} onDone={rolls.done} />
         {isDm && images?.length === 0 && panel === null && !browser && (

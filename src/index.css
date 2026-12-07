@@ -98,9 +98,13 @@ img {
   }
 }
 
-/* Switching stages: the new board fades in. */
-@keyframes fade-in {
-  from {
+/* Switching stages: a dark veil holds while the new stage loads, then fades away. */
+@keyframes stage-veil {
+  0%,
+  30% {
+    opacity: 1;
+  }
+  100% {
     opacity: 0;
   }
 }
