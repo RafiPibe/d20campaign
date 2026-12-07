@@ -22,6 +22,7 @@ import type * as measures from "../measures.js";
 import type * as messages from "../messages.js";
 import type * as migrations from "../migrations.js";
 import type * as pings from "../pings.js";
+import type * as presence from "../presence.js";
 import type * as stages from "../stages.js";
 import type * as tokens from "../tokens.js";
 import type * as users from "../users.js";
@@ -48,6 +49,7 @@ declare const fullApi: ApiFromModules<{
   messages: typeof messages;
   migrations: typeof migrations;
   pings: typeof pings;
+  presence: typeof presence;
   stages: typeof stages;
   tokens: typeof tokens;
   users: typeof users;
@@ -84,4 +86,5 @@ export declare const components: {
   auth: import("@convex-dev/auth/_generated/component.js").ComponentApi<"auth">;
   authPassword: import("@convex-dev/auth/components/password/_generated/component.js").ComponentApi<"authPassword">;
   authUsername: import("@convex-dev/auth/components/username/_generated/component.js").ComponentApi<"authUsername">;
+  presence: import("@convex-dev/presence/_generated/component.js").ComponentApi<"presence">;
 };

@@ -37,6 +37,7 @@ import { Chat } from "./Chat";
 import { DiceRoller } from "./DiceRoller";
 import { DiceTray } from "./Dice";
 import { useRollQueue } from "./rolls";
+import usePresence from "@convex-dev/presence/react";
 import { Button } from "./ui";
 import { errorText } from "./errors";
 import { CHARACTER_DRAG, Characters } from "./Characters";
@@ -107,6 +108,10 @@ export function Table({
     setStagePick(stageId);
   const images = useQuery(api.images.list, stageId ? { stageId } : "skip");
   const rolls = useRollQueue(campaignId);
+  // Heartbeats keep me listed as online; the server uses my account, not this "me".
+  const presence = usePresence(api.presence, campaignId, "me");
+  const online =
+    presence && new Set(presence.filter((p) => p.online).map((p) => p.userId));
   const [panel, setPanel] = useState<
     "dice" | "measure" | "draw" | "fog" | null
   >(null);
@@ -440,6 +445,7 @@ export function Table({
           campaignId={campaignId}
           members={campaign.members}
           isDm={isDm}
+          online={online}
         />
       </div>
 
@@ -2494,10 +2500,12 @@ function PlayerPills({
   campaignId,
   members,
   isDm,
+  online,
 }: {
   campaignId: Id<"campaigns">;
   members: Campaign["members"];
   isDm: boolean;
+  online: Set<string> | undefined; // undefined while loading: show everyone as online
 }) {
   const kick = useMutation(api.campaigns.kick);
   const [open, setOpen] = useState<Id<"users"> | null>(null);
@@ -2524,13 +2532,21 @@ function PlayerPills({
     <ul className="hud absolute bottom-3 left-3 flex max-w-[calc(100%-24px)] flex-wrap gap-1">
       {members.map((m) => {
         const canKick = isDm && m.role !== "dm";
+        const away = online !== undefined && !online.has(m.userId);
+        const status =
+          online === undefined ? undefined : away ? "Offline" : "Online";
         const body = (
           <>
+            {/* Solid dot = online; hollow dot and dimmed name = offline. */}
             <span
-              className="size-2 rounded-full"
-              style={{ background: m.color }}
+              className="size-2 rounded-full border-2"
+              style={{
+                borderColor: m.color,
+                background: away ? "transparent" : m.color,
+              }}
             />
-            {m.name}
+            <span className={away ? "text-fg3" : ""}>{m.name}</span>
+            {away && <span className="sr-only">(offline)</span>}
             {m.role === "dm" && (
               <span className="text-[12px] text-fg3">DM</span>
             )}
@@ -2544,6 +2560,7 @@ function PlayerPills({
               <button
                 className={`${pill} transition-colors hover:border-line-strong ${open === m.userId ? "border-line-strong" : ""}`}
                 aria-expanded={open === m.userId}
+                title={status}
                 onClick={() => {
                   setError(null);
                   setOpen(open === m.userId ? null : m.userId);
@@ -2552,7 +2569,9 @@ function PlayerPills({
                 {body}
               </button>
             ) : (
-              <span className={pill}>{body}</span>
+              <span className={pill} title={status}>
+                {body}
+              </span>
             )}
             {open === m.userId && (
               <div className="absolute bottom-full left-0 z-30 mb-2 flex flex-col gap-1 rounded-[10px] border border-line bg-card p-1 shadow-[0_8px_24px_rgba(0,0,0,0.4)] motion-safe:animate-[rise_160ms_var(--ease-out)]">

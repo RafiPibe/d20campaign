@@ -13,6 +13,7 @@
   "dependencies": {
     "@3d-dice/dice-box-threejs": "^0.0.12",
     "@convex-dev/auth": "^2.1.0",
+    "@convex-dev/presence": "^0.4.1",
     "convex": "^1.51.1",
     "lucide-react": "^1.88.0",
     "react": "^19.3.1",
