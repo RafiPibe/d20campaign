@@ -24,25 +24,41 @@ export const setEnabled = mutation({
   },
 });
 
-// DM reveals or re-fogs a freehand shape (closed outline in board pixels).
+const kindArg = v.optional(v.literal("ellipse")); // unset = polygon (freehand or rectangle)
+
+// Checks a shape and works out its bounding box in grid squares (kept for reference).
+function shape(points: number[], kind: "ellipse" | undefined) {
+  const ok =
+    points.length % 2 === 0 &&
+    points.length <= 4000 &&
+    points.every(Number.isFinite) &&
+    (kind === "ellipse" ? points.length === 4 : points.length >= 6);
+  if (!ok) throw new ConvexError("Draw a bigger area");
+  const xs = points.filter((_, i) => i % 2 === 0);
+  const ys = points.filter((_, i) => i % 2 === 1);
+  const cell = (n: number) => Math.floor(n / 70);
+  const x = cell(Math.min(...xs));
+  const y = cell(Math.min(...ys));
+  return {
+    points: points.map((n) => Math.round(n)),
+    x,
+    y,
+    w: cell(Math.max(...xs)) - x + 1,
+    h: cell(Math.max(...ys)) - y + 1,
+  };
+}
+
+// DM reveals or re-fogs a shape (outline points in board pixels; an ellipse is its two box corners).
 export const paint = mutation({
   args: {
     campaignId: v.id("campaigns"),
     reveal: v.boolean(),
     points: v.array(v.number()),
+    kind: kindArg,
   },
-  handler: async (ctx, { campaignId, reveal, points }) => {
+  handler: async (ctx, { campaignId, reveal, points, kind }) => {
     const me = await requireMember(ctx, campaignId, "dm");
-    if (
-      points.length < 6 ||
-      points.length % 2 ||
-      points.length > 4000 ||
-      !points.every(Number.isFinite)
-    )
-      throw new ConvexError("Draw a bigger area");
-    const xs = points.filter((_, i) => i % 2 === 0);
-    const ys = points.filter((_, i) => i % 2 === 1);
-    const cell = (n: number) => Math.floor(n / 70); // bounding box in grid squares, for reference only
+    const s = shape(points, kind);
     const count = (
       await ctx.db
         .query("fog")
@@ -53,20 +69,24 @@ export const paint = mutation({
       throw new ConvexError(
         "Too many fog edits. Use Cover all or Reveal all to start fresh",
       );
-    const x = cell(Math.min(...xs));
-    const y = cell(Math.min(...ys));
-    const id = await ctx.db.insert("fog", {
-      campaignId,
-      reveal,
-      points: points.map((n) => Math.round(n)),
-      x,
-      y,
-      w: cell(Math.max(...xs)) - x + 1,
-      h: cell(Math.max(...ys)) - y + 1,
-    });
+    const id = await ctx.db.insert("fog", { campaignId, reveal, kind, ...s });
     const rec = recorder(ctx);
     rec.created("fog", id);
     await rec.commit(campaignId, me);
+  },
+});
+
+// DM reshapes a fog area: moved points or a resize.
+export const update = mutation({
+  args: { fogId: v.id("fog"), points: v.array(v.number()) },
+  handler: async (ctx, { fogId, points }) => {
+    const f = await ctx.db.get("fog", fogId);
+    if (!f) throw new ConvexError("That fog area is gone");
+    const me = await requireMember(ctx, f.campaignId, "dm");
+    const rec = recorder(ctx);
+    await rec.touch("fog", fogId);
+    await ctx.db.patch("fog", fogId, shape(points, f.kind));
+    await rec.commit(f.campaignId, me);
   },
 });
 

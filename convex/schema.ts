@@ -93,7 +93,8 @@ export default defineSchema({
   fog: defineTable({
     campaignId: v.id("campaigns"),
     reveal: v.boolean(), // true clears fog, false paints it back
-    points: v.optional(v.array(v.number())), // freehand outline [x0, y0, ...] in board px; else the rect below
+    points: v.optional(v.array(v.number())), // outline [x0, y0, ...] in board px; unset = the cell rect below
+    kind: v.optional(v.literal("ellipse")), // points are then the two corners of its box
     x: v.number(),
     y: v.number(),
     w: v.number(),

@@ -55,14 +55,13 @@ import { cumulativeSquares, FT_PER_SQ } from "./measure";
 import { MeasureOverlay, MeasurePanel, type Measurement } from "./MeasureTool";
 import { snapPoint } from "./shapes";
 import { DrawPanel } from "./DrawTool";
-import { FogPanel } from "./FogTool";
+import { FogEditor, FogPanel } from "./FogTool";
 import { BoardMenu, PingRings, usePings, type MenuSpot } from "./BoardMenu";
 import { bounds, drawPath, thin, type DrawKind } from "./draw";
+import { fogPath, rectPoints, type FogKind } from "./fogShape";
 
 const CELL = 70; // px per grid square at zoom 1
 const FOG_SPAN = 1000 * CELL; // fog reaches this far each way, past any map image
-// Closed SVG path through flat [x0, y0, x1, y1, ...] points.
-const outline = (p: number[]) => `M${p.join(" ")}Z`;
 
 type Campaign = NonNullable<ReturnType<typeof useCampaign>>;
 const useCampaign = (campaignId: Id<"campaigns">) =>
@@ -612,8 +611,15 @@ function Board({
         { ...args, x: 0, y: 0, w: 0, h: 0, _id: crypto.randomUUID() as Id<"fog">, _creationTime: 0 },
       ]);
   });
-  // Fog outline being drawn, in board pixels.
-  const [fogLine, setFogLine] = useState<number[] | null>(null);
+  const updateFog = useMutation(api.fog.update).withOptimisticUpdate((store, { fogId, points }) => {
+    const list = store.getQuery(api.fog.list, { campaignId });
+    if (list) store.setQuery(api.fog.list, { campaignId }, list.map((f) => (f._id === fogId ? { ...f, points } : f)));
+  });
+  // Fog shape being drawn, the selected one, and a live reshape preview. Board pixels.
+  const [fogLine, setFogLine] = useState<{ kind: FogKind; points: number[] } | null>(null);
+  const [fogSel, setFogSel] = useState<Id<"fog"> | null>(null);
+  const [fogEdit, setFogEdit] = useState<{ id: Id<"fog">; points: number[] } | null>(null);
+  const fogShapes = fog?.map((f) => (fogEdit?.id === f._id ? { ...f, points: fogEdit.points } : f));
   const addDrawing = useMutation(api.drawings.add);
   const removeDrawing = useMutation(api.drawings.remove);
   const setDrawingsHidden = useMutation(api.drawings.setHidden);
@@ -858,23 +864,35 @@ function Board({
     el.addEventListener("pointerup", end);
   };
 
-  // Fog lasso: draw an outline freehand; the closed shape is revealed or hidden.
+  // Fog: draw a freehand, rectangle or ellipse shape; it's revealed or hidden on release.
   const fogStart = (e: React.PointerEvent) => {
+    setFogSel(null);
+    const shape = settings.fogShape;
+    const kind: FogKind = shape === "ellipse" ? "ellipse" : undefined;
     const a = toBoard(e.clientX, e.clientY);
     let pts = [a.x, a.y];
-    setFogLine(pts);
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
     const move = (m: PointerEvent) => {
       const b = toBoard(m.clientX, m.clientY);
-      setFogLine((pts = [...pts, b.x, b.y]));
+      pts =
+        shape === "free"
+          ? [...pts, b.x, b.y]
+          : shape === "rect"
+            ? rectPoints(a.x, a.y, b.x, b.y)
+            : [a.x, a.y, b.x, b.y];
+      setFogLine({ kind, points: pts });
     };
     const end = () => {
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", end);
       setFogLine(null);
-      const points = thin(pts, 4 / view.s).slice(0, 4000);
-      if (points.length >= 6) void paintFog({ campaignId, reveal: settings.fogReveal, points });
+      // Freehand keeps a point every ~12 screen px, so there are few enough to edit by hand.
+      const points = shape === "free" ? thin(pts, 12 / view.s) : pts;
+      const box = bounds(points, 0);
+      const big = Math.min(box.r - box.l, box.b - box.t) * view.s >= 6;
+      if (big && points.length >= (kind ? 4 : 6))
+        void paintFog({ campaignId, reveal: settings.fogReveal, points, kind });
     };
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", end);
@@ -1519,9 +1537,9 @@ function Board({
             <defs>
               <mask id="fog-mask" maskUnits="userSpaceOnUse" x={-FOG_SPAN} y={-FOG_SPAN} width={FOG_SPAN * 2} height={FOG_SPAN * 2}>
                 <rect x={-FOG_SPAN} y={-FOG_SPAN} width={FOG_SPAN * 2} height={FOG_SPAN * 2} fill="white" />
-                {fog.map((f) =>
+                {fogShapes!.map((f) =>
                   f.points ? (
-                    <path key={f._id} d={outline(f.points)} fill={f.reveal ? "black" : "white"} />
+                    <path key={f._id} d={fogPath(f.kind, f.points)} fill={f.reveal ? "black" : "white"} />
                   ) : (
                     <rect
                       key={f._id}
@@ -1533,7 +1551,9 @@ function Board({
                     />
                   ),
                 )}
-                {fogLine && <path d={outline(fogLine)} fill={settings.fogReveal ? "black" : "white"} />}
+                {fogLine && (
+                  <path d={fogPath(fogLine.kind, fogLine.points)} fill={settings.fogReveal ? "black" : "white"} />
+                )}
               </mask>
             </defs>
             <rect
@@ -1550,13 +1570,24 @@ function Board({
         {fogLine && (
           <svg className="pointer-events-none absolute inset-0 z-[19] size-full overflow-visible" aria-hidden>
             <path
-              d={outline(fogLine)}
+              d={fogPath(fogLine.kind, fogLine.points)}
               fill="none"
               stroke={settings.fogReveal ? "var(--color-accent)" : "var(--color-fg3)"}
               strokeWidth={2 / view.s}
               strokeDasharray={`${6 / view.s} ${4 / view.s}`}
             />
           </svg>
+        )}
+        {isDm && tool === "fog" && fogShapes && (
+          <FogEditor
+            shapes={fogShapes}
+            selected={fogSel}
+            scale={view.s}
+            onSelect={setFogSel}
+            toBoard={toBoard}
+            onPreview={setFogEdit}
+            onCommit={(fogId, points) => void updateFog({ fogId, points })}
+          />
         )}
         {tokens?.map((t) => {
           const d = drag?.ids.includes(t._id) ? drag : null;
