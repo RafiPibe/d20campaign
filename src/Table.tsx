@@ -345,7 +345,6 @@ export function Table({
         )}
         {isDm && stage && browser && (
           <StageBrowser
-            key={`browser-${stage._id}`} // own key: the board wrapper below is keyed by the bare stage id
             campaignId={campaignId}
             stages={campaign.stages}
             current={stage._id}

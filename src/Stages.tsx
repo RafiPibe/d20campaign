@@ -80,7 +80,6 @@ export function StageBrowser({
   const updateStage = useMutation(api.stages.update);
   const removeStage = useMutation(api.stages.remove);
   const movePlayers = useMutation(api.stages.setPlayerStage);
-  const setSize = useMutation(api.stages.setSize);
   const getUrl = useMutation(api.images.generateUploadUrl);
   const savePic = useMutation(api.library.add);
   const updatePic = useMutation(api.library.update);
@@ -90,8 +89,6 @@ export function StageBrowser({
   const [query, setQuery] = useState("");
   const [dropOn, setDropOn] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
-  const [cols, setCols] = useState(size.cols);
-  const [rows, setRows] = useState(size.rows);
   const fail = (err: unknown) => alert(errorText(err));
   const images = tab === "images";
 
@@ -188,8 +185,7 @@ export function StageBrowser({
       const pic = library?.find((p) => p._id === it.id);
       if (pic) void onPlace(pic._id, pic.w, pic.h).then(onClose, fail);
     } else {
-      onPick(it.id as Id<"stages">);
-      onClose();
+      onPick(it.id as Id<"stages">); // the window stays open while the stage fades over
     }
   };
   const iconBtn =
@@ -225,42 +221,8 @@ export function StageBrowser({
         <span className="min-w-0 truncate font-medium">
           {currentStage?.name}
         </span>
-        {/* This stage's play area, in squares. */}
-        <form
-          className="flex items-center gap-1 text-[12px] text-fg3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void setSize({ stageId: current, cols, rows }).catch(fail);
-          }}
-        >
-          <input
-            type="number"
-            min={5}
-            max={200}
-            value={cols}
-            aria-label="Width in squares"
-            onChange={(e) => setCols(Number(e.target.value))}
-            className="h-7 w-14 px-1.5 text-center text-[13px]"
-          />
-          ×
-          <input
-            type="number"
-            min={5}
-            max={200}
-            value={rows}
-            aria-label="Height in squares"
-            onChange={(e) => setRows(Number(e.target.value))}
-            className="h-7 w-14 px-1.5 text-center text-[13px]"
-          />
-          {(cols !== size.cols || rows !== size.rows) && (
-            <button
-              type="submit"
-              className="h-7 rounded-[6px] bg-raised px-2 text-[12px] text-fg hover:bg-line-strong"
-            >
-              Save size
-            </button>
-          )}
-        </form>
+        {/* Keyed by stage so the inputs show each stage's own size. */}
+        <SizeForm key={current} stageId={current} size={size} onError={fail} />
         <div role="tablist" className="ml-2 flex rounded-[8px] bg-raised p-0.5">
           {tabBtn("stages", "Stages")}
           {tabBtn("images", "Map images")}
@@ -373,10 +335,7 @@ export function StageBrowser({
                 campaignId,
                 name: "",
                 folder: folder ?? undefined,
-              }).then((id) => {
-                onPick(id);
-                onClose();
-              }, fail)
+              }).then(onPick, fail)
             }
           >
             <Plus size={16} strokeWidth={2} />
@@ -598,5 +557,57 @@ export function StageBrowser({
         </main>
       </div>
     </div>
+  );
+}
+
+// This stage's play area, in squares.
+function SizeForm({
+  stageId,
+  size,
+  onError,
+}: {
+  stageId: Id<"stages">;
+  size: { cols: number; rows: number };
+  onError: (err: unknown) => void;
+}) {
+  const setSize = useMutation(api.stages.setSize);
+  const [cols, setCols] = useState(size.cols);
+  const [rows, setRows] = useState(size.rows);
+  return (
+    <form
+      className="flex items-center gap-1 text-[12px] text-fg3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void setSize({ stageId, cols, rows }).catch(onError);
+      }}
+    >
+      <input
+        type="number"
+        min={5}
+        max={200}
+        value={cols}
+        aria-label="Width in squares"
+        onChange={(e) => setCols(Number(e.target.value))}
+        className="h-7 w-14 px-1.5 text-center text-[13px]"
+      />
+      ×
+      <input
+        type="number"
+        min={5}
+        max={200}
+        value={rows}
+        aria-label="Height in squares"
+        onChange={(e) => setRows(Number(e.target.value))}
+        className="h-7 w-14 px-1.5 text-center text-[13px]"
+      />
+      {(cols !== size.cols || rows !== size.rows) && (
+        <button
+          type="submit"
+          className="h-7 rounded-[6px] bg-raised px-2 text-[12px] text-fg hover:bg-line-strong"
+        >
+          Save size
+        </button>
+      )}
+    </form>
   );
 }
