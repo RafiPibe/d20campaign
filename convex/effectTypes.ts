@@ -117,5 +117,27 @@ export type Element = (typeof ELEMENTS)[number]["id"];
 export const modeOf = (kind: string) =>
   EFFECT_KINDS.find((k) => k.id === kind)?.mode ?? "aim";
 export const isHold = (kind: string) => modeOf(kind) === "hold";
-// Held effects that can stay on the map after the mouse is let go. Burst goes off on release.
-export const canLinger = (kind: string) => isHold(kind) && kind !== "burst";
+
+// Lingering effects can be resized between these.
+export const SCALE_MIN = 0.25;
+export const SCALE_MAX = 4;
+export const clampScale = (k: number) =>
+  Math.min(SCALE_MAX, Math.max(SCALE_MIN, k));
+
+// Roughly how far an effect reaches, in cells at scale 1; used for its selection ring.
+const REACH: Record<string, number> = {
+  shield: 2.3,
+  burst: 2.6,
+  bomb: 3,
+  explode: 2.5,
+  nova: 2.6,
+  burn: 1.3,
+};
+/** Centre and radius (board px) an effect covers: its spot, or the middle of an aimed line. */
+export function ring(kind: string, pts: number[], scale = 1, cell = 70) {
+  const [x0, y0, x1 = x0, y1 = y0] = pts;
+  const half = Math.hypot(x1 - x0, y1 - y0) / 2;
+  const r =
+    modeOf(kind) === "aim" ? half + cell * 0.8 : cell * (REACH[kind] ?? 1.5);
+  return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, r: r * scale };
+}

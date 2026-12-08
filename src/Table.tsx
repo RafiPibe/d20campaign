@@ -61,9 +61,9 @@ import { DrawPanel } from "./DrawTool";
 import { ColorPicker } from "./ColorPicker";
 import { TextEntry, TextPanel, TextShape } from "./TextTool";
 import { TurnOrder } from "./TurnOrder";
-import { EffectsLayer, EffectsPanel } from "./Effects";
-import { castHere, play as playFx, setAim } from "./fx";
-import { canLinger, ELEMENTS, isHold, modeOf } from "../convex/effectTypes";
+import { EffectsLayer, EffectsPanel, LingerEditor } from "./Effects";
+import { castHere, type Fx, play as playFx, setAim } from "./fx";
+import { ELEMENTS, isHold, modeOf } from "../convex/effectTypes";
 import {
   LIBRARY_DRAG,
   StageBrowser,
@@ -1009,6 +1009,8 @@ function Board({
   const castFx = useMutation(api.effects.cast);
   const endFx = useMutation(api.effects.end);
   const moveFx = useMutation(api.effects.move);
+  const removeFx = useMutation(api.effects.remove);
+  const [fxSel, setFxSel] = useState<Id<"effects"> | null>(null);
   const removeDrawing = useMutation(api.drawings.remove);
   const setDrawingsHidden = useMutation(api.drawings.setHidden);
   const moveDrawings = useMutation(api.drawings.move).withOptimisticUpdate(
@@ -1114,6 +1116,15 @@ function Board({
       } else if (e.key === "Escape") {
         setSelected(null);
         setFogSel(null);
+        setFxSel(null);
+      } else if (
+        (e.key === "Delete" || e.key === "Backspace") &&
+        fxSel &&
+        tool === "fx"
+      ) {
+        e.preventDefault();
+        void removeFx({ effectId: fxSel });
+        setFxSel(null);
       } else if ((e.key === "Delete" || e.key === "Backspace") && fogSel) {
         e.preventDefault();
         void removeFog({ fogId: fogSel });
@@ -1213,7 +1224,10 @@ function Board({
     if (tool === "measure") return measureStart(e);
     if (tool === "draw") return drawStart(e);
     if (tool === "text") return textStart(e);
-    if (tool === "fx") return fxStart(e);
+    if (tool === "fx") {
+      if (fxSel) return setFxSel(null); // first click away from a selected effect just lets go
+      return fxStart(e);
+    }
     if (tool === "fog") return fogStart(e);
     // On the Map layer, clicking empty space deselects and dragging pans (no dead marquee).
     if (layer === "map") {
@@ -1378,32 +1392,32 @@ function Board({
   const fxStart = (e: React.PointerEvent) => {
     const kind = settings.fxKind;
     const element = settings.fxElement;
-    const linger = settings.fxLinger && canLinger(kind);
+    const linger = settings.fxLinger;
     const el = ELEMENTS.find((x) => x.id === element) ?? ELEMENTS[0];
     const a = toBoard(e.clientX, e.clientY);
     const target = e.currentTarget as HTMLElement;
     target.setPointerCapture(e.pointerId);
     let b = a;
     // Send to everyone; my own window already plays it, so it skips the echo by nonce.
-    const cast = (points: number[]) => {
+    // A lingering effect is moved and removed by its row, so it needs to know which row is its own.
+    const cast = (points: number[], fx: Fx) => {
       const nonce = crypto.randomUUID();
       castHere.add(nonce);
       const sent = castFx({ stageId, kind, element, points, nonce, linger });
       sent.catch((err) => console.warn("Effect not sent to the table", err));
+      if (linger) void sent.then((rowId) => (fx.rowId = rowId)).catch(() => {});
       return sent;
     };
-    if (modeOf(kind) === "click") {
-      playFx(kind, element, [a.x, a.y]);
-      void cast([a.x, a.y]).catch(() => {});
-      return;
-    }
+    const fire = (points: number[]) =>
+      void cast(points, playFx(kind, element, points, undefined, linger)).catch(
+        () => {},
+      );
+    if (modeOf(kind) === "click") return fire([a.x, a.y]);
     const fx = isHold(kind)
       ? playFx(kind, element, [a.x, a.y], undefined, linger)
       : null;
-    const id = fx ? cast([a.x, a.y]) : null;
-    // A lingering effect is removed by its row, so it needs to know which row is its own.
-    if (fx && linger)
-      void id!.then((rowId) => (fx.rowId = rowId)).catch(() => {});
+    if (fx) fx.busy = true; // my cursor drives it until I let go
+    const id = fx ? cast([a.x, a.y], fx) : null;
     if (!fx) setAim({ from: [a.x, a.y], to: [a.x, a.y], el });
     let sent = 0;
     const move = (m: PointerEvent) => {
@@ -1422,20 +1436,20 @@ function Board({
       if (fx) {
         // Last position first, so others stop where I let go. A lingering one stays put there.
         if (!linger) fx.ended = true;
+        // Stay busy until the last spot is saved, so a late earlier spot doesn't pull it back.
         void id!
           .then((effectId) =>
             moveFx({ effectId, ...b }).then(
               () => linger || endFx({ effectId }),
             ),
           )
-          .catch(() => {});
+          .catch(() => {})
+          .finally(() => (fx.busy = false));
         return;
       }
       setAim(null);
       if (Math.hypot(b.x - a.x, b.y - a.y) < CELL / 2) return; // a click without a drag aims at nothing
-      const points = [a.x, a.y, b.x, b.y];
-      playFx(kind, element, points);
-      void cast(points).catch(() => {});
+      fire([a.x, a.y, b.x, b.y]);
     };
     target.addEventListener("pointermove", move);
     target.addEventListener("pointerup", up);
@@ -2272,6 +2286,16 @@ function Board({
               onCommit={(fogId, points) => void updateFog({ fogId, points })}
             />
           )}
+        {tool === "fx" && (
+          <LingerEditor
+            stageId={stageId}
+            meId={meId}
+            isDm={isDm}
+            zoom={view.s}
+            selected={fxSel}
+            onSelect={setFxSel}
+          />
+        )}
         {tokens?.map((t) => {
           const d = drag?.ids.includes(t._id) ? drag : null;
           const mine = canControl(t);

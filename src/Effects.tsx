@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import {
-  canLinger,
+  clampScale,
   EFFECT_KINDS,
   ELEMENTS,
   modeOf,
+  ring,
 } from "../convex/effectTypes";
-import { active, attach, castHere, play } from "./fx";
+import { active, attach, castHere, place, play } from "./fx";
 import { setSettings, useSettings } from "./settings";
 import { Toggle } from "./SettingsPanel";
 
@@ -65,13 +66,11 @@ export function EffectsPanel({
           }[modeOf(s.fxKind)]
         }
       </p>
-      {canLinger(s.fxKind) && (
-        <Toggle
-          k="fxLinger"
-          label="Linger"
-          hint="Stays on the map after you let go, until it's removed"
-        />
-      )}
+      <Toggle
+        k="fxLinger"
+        label="Linger"
+        hint="Stays on the map until it's removed. Click one to move it, drag its handle to resize, Delete to remove"
+      />
       {stageId && <Lingering stageId={stageId} meId={meId} isDm={isDm} />}
     </div>
   );
@@ -232,21 +231,32 @@ export function EffectsLayer({
     }
     const live = new Set(rows.map((r) => r._id as string));
     for (const fx of active)
-      if (fx.linger && fx.rowId && !live.has(fx.rowId)) fx.ended = true; // removed
+      if (fx.linger && fx.rowId && !live.has(fx.rowId)) {
+        // Removed: a held one fades out, a repeating one finishes this round and stops.
+        fx.linger = false;
+        fx.ended = true;
+      }
     for (const r of rows) {
       if (!seen.current.has(r._id)) {
         seen.current.add(r._id);
         // Echo of my own cast: already playing. Everything else plays, even a hold that has
         // already ended (a quick tap), so it still flashes briefly; the loop below ends it.
         if (!(r.nonce && castHere.has(r.nonce)))
-          play(r.kind, r.element, r.points, r._id, r.linger);
+          play(r.kind, r.element, r.points, r._id, r.linger).scale = r.scale;
       }
       for (const fx of active)
         if (fx.rowId === r._id) {
           if (r.ended) fx.ended = true;
-          // Someone else's: glide after their cursor. Mine already follows my own.
-          else if (fx.pts.length === 2 && !(r.nonce && castHere.has(r.nonce)))
+          else if (fx.busy)
+            continue; // I'm moving it right now
+          // Someone else's held one, or a lingering one moved: glide there. Mine already follows my cursor.
+          else if (
+            r.linger ||
+            (fx.pts.length === 2 && !(r.nonce && castHere.has(r.nonce)))
+          ) {
             fx.goal = r.points;
+            fx.scale = r.scale;
+          }
         }
     }
   }, [rows, meId]);
@@ -258,4 +268,104 @@ export function EffectsLayer({
       className="pointer-events-none absolute inset-0 z-[1] size-full"
     />
   );
+}
+
+/** With the Effects tool: lingering effects I can edit get a ring. Click to select, drag to move,
+ * drag the handle to resize. Lives inside the board's zoomed layer, so sizes are board px. */
+export function LingerEditor({
+  stageId,
+  meId,
+  isDm,
+  zoom,
+  selected,
+  onSelect,
+}: {
+  stageId: Id<"stages">;
+  meId: Id<"users">;
+  isDm: boolean;
+  zoom: number;
+  selected: Id<"effects"> | null;
+  onSelect: (id: Id<"effects">) => void;
+}) {
+  const rows = useQuery(api.effects.recent, { stageId });
+  const placeFx = useMutation(api.effects.place);
+  const [live, setLive] = useState<{
+    id: string;
+    pts: number[];
+    scale: number;
+  } | null>(null);
+  const mine = (rows ?? []).filter(
+    (r) => r.linger && (isDm || r.userId === meId),
+  );
+  return mine.map((r) => {
+    const cur =
+      live?.id === r._id ? live : { pts: r.points, scale: r.scale ?? 1 };
+    const c = ring(r.kind, cur.pts, cur.scale);
+    const isSel = selected === r._id;
+    const drag = (e: React.PointerEvent, how: "move" | "size") => {
+      if (e.button !== 0) return; // right/middle drag still pans
+      e.stopPropagation();
+      onSelect(r._id);
+      const el = e.currentTarget as HTMLElement;
+      el.setPointerCapture(e.pointerId);
+      const [sx, sy] = [e.clientX, e.clientY];
+      const fx = active.find((f) => f.rowId === r._id);
+      if (fx) fx.busy = true;
+      let next = cur;
+      const move = (m: PointerEvent) => {
+        const dx = (m.clientX - sx) / zoom;
+        const dy = (m.clientY - sy) / zoom;
+        next =
+          how === "move"
+            ? { ...cur, pts: cur.pts.map((p, i) => p + (i % 2 ? dy : dx)) }
+            : { ...cur, scale: clampScale((cur.scale * (c.r + dx)) / c.r) };
+        setLive({ id: r._id, ...next });
+        if (fx) place(fx, next.pts, next.scale);
+      };
+      const up = () => {
+        el.removeEventListener("pointermove", move);
+        el.removeEventListener("pointerup", up);
+        const done = () => {
+          if (fx) fx.busy = false;
+          setLive(null);
+        };
+        if (next === cur) return done();
+        placeFx({ effectId: r._id, points: next.pts, scale: next.scale })
+          .catch((err) => console.warn("Effect not moved", err))
+          .finally(done);
+      };
+      el.addEventListener("pointermove", move);
+      el.addEventListener("pointerup", up);
+    };
+    return (
+      <div key={r._id}>
+        <div
+          role="button"
+          aria-label={`${label(r.kind)}: drag to move`}
+          aria-pressed={isSel}
+          onPointerDown={(e) => drag(e, "move")}
+          className={`absolute z-30 cursor-move rounded-full border-dashed transition-colors ${isSel ? "border-accent" : "border-transparent hover:border-line-strong"}`}
+          style={{
+            left: c.x - c.r,
+            top: c.y - c.r,
+            width: c.r * 2,
+            height: c.r * 2,
+            borderWidth: 1.5 / zoom,
+          }}
+        />
+        {isSel && (
+          <div
+            role="button"
+            aria-label={`${label(r.kind)}: drag to resize`}
+            title="Drag to resize"
+            onPointerDown={(e) => drag(e, "size")}
+            className="absolute z-30 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize"
+            style={{ left: c.x + c.r, top: c.y, scale: 1 / zoom }}
+          >
+            <span className="block size-4 rounded-[4px] border-2 border-deep bg-accent" />
+          </div>
+        )}
+      </div>
+    );
+  });
 }

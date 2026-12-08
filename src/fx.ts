@@ -1,6 +1,6 @@
 // Particle engine for spell effects. One canvas over the map, in screen pixels;
 // effects live in board pixels and are drawn through the current view.
-import { ELEMENTS } from "../convex/effectTypes";
+import { ELEMENTS, ring } from "../convex/effectTypes";
 import { getSettings } from "./settings";
 
 type El = (typeof ELEMENTS)[number];
@@ -32,7 +32,9 @@ export type Fx = {
   endAge?: number; // held effects: age when let go
   shots?: { at: number; tx: number; ty: number; done?: boolean }[]; // splatter's two globs
   goal?: number[]; // someone else's held effect: where their cursor last was; we glide there
-  linger?: boolean; // stays after release until its row is removed
+  linger?: boolean; // stays until its row is removed; one-shot kinds repeat
+  scale?: number; // lingering: drawn this much bigger, round its centre
+  busy?: boolean; // this window is moving it; ignore its row's position meanwhile
 };
 
 export const CELL = 70; // keep in step with Table.tsx
@@ -125,7 +127,9 @@ function step(fx: Fx, dt: number, density: number) {
   if (fx.goal) {
     // Updates arrive a few times a second; ease toward them so the motion stays smooth.
     const k = Math.min(1, dt * 12);
+    const [px, py] = fx.pts;
     fx.pts = fx.pts.map((p, i) => p + (fx.goal![i] - p) * k);
+    if (fx.linger) shift(fx, fx.pts[0] - px, fx.pts[1] - py); // a moved one takes its puddles along
   }
   const [x0, y0, x1 = x0, y1 = y0] = fx.pts;
   const dx = x1 - x0;
@@ -133,6 +137,7 @@ function step(fx: Fx, dt: number, density: number) {
   const dist = Math.max(CELL, Math.hypot(dx, dy));
   const dir = Math.atan2(dy, dx);
   if (fx.age > HOLD_MAX && !fx.linger) fx.ended = true;
+  if (fx.linger && fx.kind === "burst" && fx.age > 1.5) fx.ended = true; // charges, then goes off
   const rate = (r: number) => r * dt * density;
   if (fx.ended) fx.endAge ??= fx.age;
   // Radial blast: rocket, bomb, burst.
@@ -740,6 +745,44 @@ function drawSplats(g: CanvasRenderingContext2D, fx: Fx, v: View) {
   }
 }
 
+function shift(fx: Fx, dx: number, dy: number) {
+  for (const p of fx.parts) {
+    p.x += dx;
+    p.y += dy;
+  }
+  for (const sh of fx.shots ?? []) {
+    sh.tx += dx;
+    sh.ty += dy;
+  }
+}
+
+/** Move or resize a lingering effect on this screen straight away. */
+export function place(fx: Fx, pts: number[], scale: number) {
+  shift(fx, pts[0] - fx.pts[0], pts[1] - fx.pts[1]);
+  fx.pts = pts;
+  fx.goal = undefined;
+  fx.scale = scale;
+  kick();
+}
+
+// A lingering one-shot effect plays again from the start.
+function restart(fx: Fx) {
+  Object.assign(fx, { age: 0, parts: [], carry: 0, ended: false });
+  fx.boomed = fx.endAge = fx.shots = undefined;
+}
+
+// Draw a resized effect by zooming the view round its centre.
+function zoom(v: View, fx: Fx): View {
+  const k = fx.scale ?? 1;
+  if (k === 1) return v;
+  const c = ring(fx.kind, fx.pts);
+  return {
+    s: v.s * k,
+    x: v.x + c.x * v.s * (1 - k),
+    y: v.y + c.y * v.s * (1 - k),
+  };
+}
+
 // The render loop runs only while something is on screen.
 let canvas: HTMLCanvasElement | null = null;
 let getView: () => View = () => ({ x: 0, y: 0, s: 1 });
@@ -779,8 +822,10 @@ function frame(now: number) {
   g.clearRect(0, 0, w, h);
   const v = getView();
   for (let i = active.length - 1; i >= 0; i--)
-    if (!step(active[i], dt, density)) active.splice(i, 1);
-  for (const fx of active) draw(g, fx, v);
+    if (!step(active[i], dt, density))
+      if (active[i].linger) restart(active[i]);
+      else active.splice(i, 1);
+  for (const fx of active) draw(g, fx, zoom(v, fx));
   if (aim) {
     // Aiming: a dashed line from the caster to the target.
     g.globalCompositeOperation = "source-over";

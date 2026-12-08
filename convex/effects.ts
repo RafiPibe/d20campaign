@@ -1,7 +1,13 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { requireMember, requireStage, stageAccess } from "./access";
-import { canLinger, EFFECT_KINDS, ELEMENTS, modeOf } from "./effectTypes";
+import {
+  EFFECT_KINDS,
+  ELEMENTS,
+  modeOf,
+  SCALE_MAX,
+  SCALE_MIN,
+} from "./effectTypes";
 
 const KEEP = 20;
 const MAX_LINGER = 50; // per scene
@@ -53,7 +59,6 @@ export const cast = mutation({
     if (nonce !== undefined && nonce.length > 64)
       throw new ConvexError("Bad nonce");
     if (linger) {
-      if (!canLinger(kind)) throw new ConvexError("That effect can't linger");
       const stays = await ctx.db
         .query("effects")
         .withIndex("by_stageId_and_linger", (q) =>
@@ -112,6 +117,30 @@ export const end = mutation({
     const me = await requireMember(ctx, e.campaignId);
     if (e.userId !== me.userId) throw new ConvexError("Not your effect");
     await ctx.db.patch("effects", effectId, { ended: true });
+  },
+});
+
+// Move or resize a lingering effect: whoever cast it, or the DM.
+export const place = mutation({
+  args: {
+    effectId: v.id("effects"),
+    points: v.array(v.number()),
+    scale: v.number(),
+  },
+  handler: async (ctx, { effectId, points, scale }) => {
+    const e = await ctx.db.get("effects", effectId);
+    if (!e?.linger) throw new ConvexError("That effect is gone");
+    const me = await requireMember(ctx, e.campaignId);
+    if (me.role !== "dm" && e.userId !== me.userId)
+      throw new ConvexError("Only the DM or whoever cast it can move that");
+    if (points.length !== e.points.length || !points.every(Number.isFinite))
+      throw new ConvexError("Bad spot");
+    if (!(scale >= SCALE_MIN && scale <= SCALE_MAX))
+      throw new ConvexError("Bad size");
+    await ctx.db.patch("effects", effectId, {
+      points: points.map(Math.round),
+      scale,
+    });
   },
 });
 
