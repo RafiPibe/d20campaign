@@ -27,6 +27,7 @@ export const create = mutation({
       name: cleanName(name) || `Scene ${count + 1}`,
       folder: folder?.trim().slice(0, 200) || undefined,
       gridCells: 30,
+      fog: true, // new scenes start fogged; the DM reveals as players explore
     });
   },
 });

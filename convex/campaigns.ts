@@ -60,6 +60,7 @@ export const create = mutation({
       campaignId,
       name: "Scene 1",
       gridCells: 30,
+      fog: true, // new scenes start fogged; the DM reveals as players explore
     });
     await ctx.db.patch("campaigns", campaignId, { playerStageId: stageId });
     await ctx.db.insert("members", {
