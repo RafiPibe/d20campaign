@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Bookmark,
   Folder,
@@ -10,6 +11,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Settings2,
   Star,
   Trash2,
   X,
@@ -719,6 +721,15 @@ export function StageBrowser({
         >
           {(
             [
+              ...(menu.item && !images
+                ? ([
+                    [
+                      "Scene settings",
+                      Settings2,
+                      () => setEditing(menu.item!.id as Id<"stages">),
+                    ],
+                  ] as const)
+                : []),
               [
                 "Rename",
                 Pencil,
@@ -745,7 +756,7 @@ export function StageBrowser({
               !menu.folder &&
               !images &&
               menu.item?.id === playerStageId &&
-              label !== "Rename";
+              Icon === Trash2;
             return (
               <button
                 key={label}
@@ -760,7 +771,7 @@ export function StageBrowser({
                   setMenu(null);
                   run();
                 }}
-                className={`flex h-8 w-full items-center gap-2 rounded-[6px] px-2 text-left text-[13px] enabled:hover:bg-raised disabled:text-fg3/60 ${label === "Rename" ? "text-fg" : "text-neg"}`}
+                className={`flex h-8 w-full items-center gap-2 rounded-[6px] px-2 text-left text-[13px] enabled:hover:bg-raised disabled:text-fg3/60 ${Icon === Trash2 ? "text-neg" : "text-fg"}`}
               >
                 <Icon size={14} strokeWidth={1.5} />
                 {label}
@@ -877,9 +888,10 @@ function SceneSettings({
       </span>
     </label>
   );
-  return (
+  // Its own overlay over the whole app, not squeezed inside the browser window.
+  return createPortal(
     <div
-      className="absolute inset-0 z-20 grid place-items-center bg-deep/60 p-4"
+      className="hud fixed inset-0 z-50 grid place-items-center bg-deep/60 p-4"
       onPointerDown={(e) => e.target === e.currentTarget && onClose()}
     >
       <form
@@ -957,6 +969,7 @@ function SceneSettings({
           </Button>
         </div>
       </form>
-    </div>
+    </div>,
+    document.body,
   );
 }
