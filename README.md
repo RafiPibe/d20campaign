@@ -1,35 +1,138 @@
 # d20campaign
 
-A virtual tabletop for D&D on Convex (free tier): accounts, campaigns with DM and player roles, a shared grid map with live tokens, and chat with server-side dice.
+A virtual tabletop for D&D, built on [Convex](https://convex.dev) (free tier) and deployed on Vercel. The DM runs a campaign. Players join with a code and share a live map, tokens, chat, dice, a turn order and spell effects.
 
-## Run
+Live at [d20campaign.vercel.app](https://d20campaign.vercel.app).
+
+![The table: map, tokens with status markers, turn order and chat](docs/screenshots/01-table.png)
+
+## Features
+
+**Campaigns and roles**
+
+- Sign in with email and password.
+- Start a campaign as DM, or join one as a player with its 6-letter code.
+- The DM can kick players and change anyone's colour. Players click their own name to pick a colour.
+- Online/offline status shows on each player's name at the bottom of the map.
+
+**Map and scenes**
+
+- Scenes are organised in nested folders, and the DM moves the players between them.
+- Each scene has its own size, grid lines and grid snap.
+- The DM drops pictures onto the board from the desktop, the Images library or other websites. Pictures are compressed in the browser before upload.
+- Map images can be locked, cropped and resized.
+- Fog of war on the GM layer. New scenes start fogged.
+- Refreshing keeps your map position, zoom and (for the DM) the scene you were on.
+
+**Tokens and characters**
+
+- Characters have folders, pictures, token frames and a list of players who control them. Drag a character onto the map to place its token.
+- Token bars show value / max, and each bar can be visible to everyone or GM-only.
+- Nameplates can be always shown or GM-only. The DM can hide tokens on the GM layer.
+- Status markers: select a token and open the round button for 5e conditions, buff/debuff icons, colour dots and a big red X.
+
+![Status marker picker](docs/screenshots/02-markers.png)
+
+**Turn order**
+
+- Right-click a token and choose Add turn. The DM's first one opens the turn order for everyone, and players then add their own tokens and numbers.
+- Highest number goes first. Only the DM sees Next turn, which sends the top entry to the bottom.
+- Anyone can drag or minimise the window. Clicking a row finds that token on the map.
+
+**Spell effects**
+
+Fifteen effects in 11 elements (fire, charm, acid, death, holy, blood, frost, slime, smoke, water, magic), seen live by everyone on the scene:
+
+- Aim (drag from caster to target): breath, beam, rocket, missile, splatter
+- Hold (follows the cursor while held): burn, glow, sparkle, shield, burst, bubbling
+- Click: bomb, explode, nova, pooling
+
+With **Linger** on, an effect stays on the map until someone removes it. Lingering effects can be selected, moved and resized (0.25x to 4x), and Delete removes them.
+
+| Effects panel | Breath of fire, mid-cast |
+| --- | --- |
+| ![Effects panel](docs/screenshots/03-effects-panel.png) | ![Fire breath on the map](docs/screenshots/04-effects.png) |
+
+**Drawing, text and measuring**
+
+- Draw freehand, lines, rectangles and ellipses in any colour, fill and thickness.
+- Text in four fonts, with outline, bold and italic.
+- Measure lines (right-click adds turns), squares, circles and cones at 40, 60 or 90 degrees or a custom angle. 1 square is 5 ft, and diagonals count as one square.
+- Others see your measurement in your colour unless you set it to Private.
+- Hold left-click with the Select tool to ping everyone.
+- Undo and redo.
+
+**Chat and dice**
+
+| Command | What it does |
+| --- | --- |
+| `/r 1d20+5 stealth` | Rolls for everyone |
+| `/gr 2d6` | GM roll: only the DM sees the result |
+| `/sr 1d20` | Secret roll: only you see it |
+| `/w Name text` | Whispers to that player. Without a matching name, it goes to the DM |
+| `/clearchat` | DM only: deletes the campaign's whole chat history |
+
+- Rolls are made on the server.
+- New rolls tumble as 3D dice on the map and land on the server's result before the card appears in chat.
+- The dice roller on the left rail sends the same rolls in one click.
+
+**Settings**
+
+Settings are saved per browser and grouped into sections:
+
+- personalisation and display: theme, HUD scale, grid strength
+- accessibility: reduce motion, high contrast
+- graphics: effects on or off, reduced effects
+- audio: volume
+- text chat: text size, timestamps
+- dice: 3D dice, dice colour
+- keyboard shortcuts
+
+![Settings](docs/screenshots/05-settings.png)
+
+## Keyboard shortcuts
+
+`Mod` is Cmd on Mac and Ctrl on Windows.
+
+| Keys | Action |
+| --- | --- |
+| `Mod+V` / `Mod+P` / `Mod+F` / `Mod+T` / `Mod+M` | Select / Pan / Draw / Text / Measure |
+| `Space` (hold), right-drag | Pan the map |
+| Scroll | Zoom |
+| `Shift`+click | Add or remove a token from the selection |
+| `Delete` | Remove the selected tokens, drawings and lingering effects |
+| `Esc` | Clear the selection, close a window |
+| `Shift` while rotating | Snap to 15 degrees |
+| Right-click while dragging or measuring | Add a waypoint |
+
+## Run locally
 
 ```sh
 npm install
-npm run dev          # Convex backend + Vite on http://localhost:5173
-node --test tests/*.ts   # dice parser tests
+npm run dev                  # Convex backend + Vite on http://localhost:5173
+node --test tests/*.test.ts  # unit tests
+npm run lint                 # typecheck + eslint
 ```
 
-`npm run dev` asks you to log in to Convex or start a local deployment. To put it on Convex's free cloud tier, run `npx convex login`, then `npx convex dev` again.
+`npm run dev` asks you to log in to Convex or start a local deployment. To use Convex's free cloud tier, run `npx convex login`, then `npx convex dev` again.
 
-## Chat commands
+## Deploy
 
-- `/r 1d20+5 stealth` rolls for everyone
-- `/gr 2d6` is a GM roll: only the DM sees the result
-- `/sr 1d20` is a secret roll: only you see it
-- `/clearchat` (DM only) permanently deletes the campaign's whole chat history
-- `/w Name text` whispers to that player, and only you two see it. Without a matching name, `/w text` goes to the DM
+Pushing to `main` deploys the frontend on Vercel. The Convex backend deploys separately, so run this after any change in `convex/`:
 
-The DM adds map images from the left rail (compressed in the browser to 4096 px WebP before upload), then drags and resizes them on the grid. The DM can also resize tokens.
-
-Selected map images can be locked (drags then pan the map; a quick double press selects it again) or cropped from their edges.
-
-The right sidebar has three tabs: Chat, Characters (the DM's character list with folders, pictures and who controls each one; drag a character onto the map to place its token; players can place the characters assigned to them, one token each) and Settings (display name, dark/light theme, 3D dice, reduced effects, grid lines; saved per browser; plus Delete campaign for the DM, which asks you to type the campaign's name).
-
-Left rail tools: Select (left-drag draws a selection box), Pan (left-drag pans; middle/right-drag or Space pans in any tool), Draw (freehand, line, rectangle, ellipse in any colour, fill and thickness; the DM deletes any drawing, players only their own) and Measure (line with right-click turns, square and circle drawn from the centre, cone at 40/60/90/custom degrees with flat or rounded end; snap to square centres, corners or none; fade instantly or linger until the next measurement). 1 square = 5 ft, diagonals count as one square.
-
-The dice roller on the left rail sends the same rolls with one click. New rolls tumble as 3D dice on the map (d4 to d20) and land on the server's result before the card appears in chat.
+```sh
+npx convex deploy -y
+```
 
 ## Who sees what
 
-Every query checks campaign membership on the server. Hidden tokens, GM rolls, secret rolls and whispers are filtered out before data leaves the server, and the join code is only sent to the DM.
+- Every query checks campaign membership on the server.
+- Hidden tokens, GM-only bars and names, GM rolls, secret rolls and whispers are filtered out before data leaves the server.
+- The join code is sent only to the DM.
+
+## Credits
+
+- Status marker icons come from [game-icons.net](https://game-icons.net), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The full credit list is in Settings → Credits.
+- The map and portraits in the screenshots were drawn for this README.
+
+Licensed under the Apache License 2.0 (see `LICENSE.txt`).
