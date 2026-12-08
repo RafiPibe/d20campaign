@@ -64,7 +64,12 @@ import { TurnOrder } from "./TurnOrder";
 import { EffectsLayer, EffectsPanel } from "./Effects";
 import { castHere, play as playFx, setAim } from "./fx";
 import { canLinger, ELEMENTS, isHold, modeOf } from "../convex/effectTypes";
-import { StageBrowser, type BrowserTab } from "./Stages";
+import {
+  LIBRARY_DRAG,
+  StageBrowser,
+  useUploadPicture,
+  type BrowserTab,
+} from "./Stages";
 import { FogEditor, FogPanel } from "./FogTool";
 import { BoardMenu, PingRings, usePings, type MenuSpot } from "./BoardMenu";
 import { bounds, drawPath, textBox, thin, type DrawKind } from "./draw";
@@ -490,7 +495,7 @@ export function Table({
               setView={setView}
               tool={tool}
               layer={layer}
-              onSwitchToTokens={() => setLayer("tokens")}
+              onSwitchLayer={switchLayer}
               find={find}
               onReady={() => setReadyStage(shown._id)}
             />
@@ -677,6 +682,21 @@ function pickStage(
   );
 }
 
+// A picture dragged in from another site. Most sites allow it; some block reading their files.
+async function fetchPicture(url: string) {
+  const blob = await fetch(url)
+    .then((r) => (r.ok ? r.blob() : Promise.reject(new Error())))
+    .catch(() => {
+      throw new Error(
+        "That site won't share the picture. Save it, then drop the file",
+      );
+    });
+  if (!blob.type.startsWith("image/"))
+    throw new Error("That link isn't a picture");
+  const name = decodeURIComponent(url.split(/[?#]/)[0].split("/").pop() ?? "");
+  return new File([blob], name || "Picture", { type: blob.type });
+}
+
 // Board size in squares. Without an explicit height it grows to cover the lowest image.
 function boardSize(
   stage: Stage,
@@ -749,7 +769,7 @@ function Board({
   setView,
   tool,
   layer,
-  onSwitchToTokens,
+  onSwitchLayer,
   onReady,
   find,
 }: {
@@ -762,7 +782,7 @@ function Board({
   >;
   tool: Tool;
   layer: Layer;
-  onSwitchToTokens?: () => void;
+  onSwitchLayer: (layer: Layer) => void;
   onReady: () => void;
   find: { id: Id<"tokens">; at: number } | null;
 }) {
@@ -857,6 +877,8 @@ function Board({
     },
   );
   const addToken = useMutation(api.tokens.add);
+  const addImage = useMutation(api.images.add);
+  const uploadPicture = useUploadPicture(campaignId);
   const ref = useRef<HTMLDivElement>(null);
   // Live drag preview; the server only hears about the drop.
   const [drag, setDrag] = useState<{
@@ -1048,7 +1070,8 @@ function Board({
     setSelected(null);
     setCropping(false);
   }
-  const { grid, showNames } = useSettings();
+  const { showNames } = useSettings();
+  const { gridLines: grid, gridSnap } = stage;
   const isDm = campaign.me.role === "dm";
   // Only things on the active layer respond to clicks; the rest are scenery.
   const onLayer = (hidden: boolean | undefined) =>
@@ -1554,7 +1577,7 @@ function Board({
         )
       : [];
     if (!inSelection) select([], [id]);
-    const snap = group.length > 0; // keep drawings lined up with the tokens they move with
+    const snap = group.length > 0 && gridSnap; // keep drawings lined up with the tokens they move with
     dragBoard(
       e,
       view.s,
@@ -1568,8 +1591,8 @@ function Board({
         }),
       (dx, dy) => {
         setDrag(null);
-        const sx = Math.round(dx / CELL);
-        const sy = Math.round(dy / CELL);
+        const sx = snap ? Math.round(dx / CELL) : dx / CELL;
+        const sy = snap ? Math.round(dy / CELL) : dy / CELL;
         const [ox, oy] = snap ? [sx * CELL, sy * CELL] : [dx, dy];
         if (!ox && !oy) return;
         void moveDrawings({ drawingIds: groupDrawings, dx: ox, dy: oy });
@@ -1648,7 +1671,7 @@ function Board({
           dx,
           dy,
           grow: 0,
-          snap: true,
+          snap: gridSnap,
         });
       },
       (dx, dy) => {
@@ -1657,8 +1680,8 @@ function Board({
         setTimeout(() => removeEventListener("contextmenu", noMenu, true), 0);
         setRuler(null);
         setDrag(null);
-        const sx = Math.round(dx / CELL);
-        const sy = Math.round(dy / CELL);
+        const sx = gridSnap ? Math.round(dx / CELL) : dx / CELL;
+        const sy = gridSnap ? Math.round(dy / CELL) : dy / CELL;
         if (!sx && !sy) return;
         if (groupDrawings.length)
           void moveDrawings({
@@ -1848,17 +1871,62 @@ function Board({
     } else lastPress.current = { id, at: now };
   };
 
+  // DM drops pictures onto the map: library cards, files from the desktop, images from other sites.
+  const dropTypes = (t: readonly string[]) =>
+    t.includes(CHARACTER_DRAG) ||
+    (isDm &&
+      (t.includes(LIBRARY_DRAG) ||
+        t.includes("Files") ||
+        t.includes("text/uri-list")));
+  const placeAt = (
+    p: { id: Id<"library">; w: number; h: number },
+    bx: number,
+    by: number,
+  ) => {
+    const w = Math.min(p.w, width);
+    const h = (w * p.h) / p.w;
+    const full = w >= width;
+    const at = (n: number) => Math.max(0, Math.round(n / CELL) * CELL);
+    return addImage({
+      stageId,
+      libraryId: p.id,
+      x: full ? 0 : at(bx - w / 2),
+      y: at(by - h / 2),
+      w,
+      h,
+    });
+  };
+  const dropPictures = async (dt: DataTransfer, bx: number, by: number) => {
+    const card = dt.getData(LIBRARY_DRAG);
+    if (card) return void (await placeAt(JSON.parse(card), bx, by));
+    let files = [...dt.files].filter((f) => f.type.startsWith("image/"));
+    const url = dt.getData("text/uri-list").split("\n")[0]?.trim();
+    if (!files.length && url) files = [await fetchPicture(url)];
+    if (!files.length) throw new Error("Drop a picture file");
+    for (const [n, f] of files.entries())
+      await placeAt(await uploadPicture(f), bx + n * CELL, by + n * CELL);
+  };
+
   // Characters dragged in from the sidebar become tokens where they're dropped.
   const onDrop = (e: React.DragEvent) => {
+    if (!dropTypes(e.dataTransfer.types)) return;
+    e.preventDefault();
+    const r = ref.current!.getBoundingClientRect();
+    const bx = (e.clientX - r.left - view.x) / view.s;
+    const by = (e.clientY - r.top - view.y) / view.s;
     const characterId = e.dataTransfer.getData(
       CHARACTER_DRAG,
     ) as Id<"characters">;
-    if (!characterId) return;
-    e.preventDefault();
-    if (layer === "map") onSwitchToTokens?.();
-    const r = ref.current!.getBoundingClientRect();
-    const x = Math.floor((e.clientX - r.left - view.x) / (CELL * view.s));
-    const y = Math.floor((e.clientY - r.top - view.y) / (CELL * view.s));
+    if (!characterId) {
+      if (layer !== "map") onSwitchLayer("map");
+      void dropPictures(e.dataTransfer, bx, by).catch((err) =>
+        alert(errorText(err)),
+      );
+      return;
+    }
+    if (layer === "map") onSwitchLayer("tokens");
+    const x = Math.floor(bx / CELL);
+    const y = Math.floor(by / CELL);
     void addToken({
       stageId,
       name: "",
@@ -2002,9 +2070,7 @@ function Board({
       onContextMenu={(e) => e.preventDefault()}
       // Middle-click would start the browser's auto-scroll instead of panning.
       onMouseDown={(e) => e.button === 1 && e.preventDefault()}
-      onDragOver={(e) =>
-        e.dataTransfer.types.includes(CHARACTER_DRAG) && e.preventDefault()
-      }
+      onDragOver={(e) => dropTypes(e.dataTransfer.types) && e.preventDefault()}
       onDrop={onDrop}
     >
       <EffectsLayer stageId={stageId} meId={meId} view={view} />

@@ -151,6 +151,8 @@ export const get = query({
             gridCells: s.gridCells,
             gridRows: s.gridRows ?? null,
             fog: s.fog ?? false,
+            gridLines: s.gridLines ?? true,
+            gridSnap: s.gridSnap ?? true,
           };
         }),
       ),

@@ -7,7 +7,6 @@ export type Settings = {
   diceSound: boolean;
   chatSound: boolean;
   lowFx: boolean;
-  grid: boolean;
   gridStrength: number; // grid line opacity, 0.04..0.4
   showNames: boolean; // every token's name always visible
   reduceMotion: boolean; // no transitions or entrances; 3D dice skipped
@@ -64,7 +63,6 @@ const DEFAULTS: Settings = {
   diceSound: true,
   chatSound: true,
   lowFx: false,
-  grid: true,
   gridStrength: 0.12,
   showNames: false,
   reduceMotion: false,

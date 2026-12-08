@@ -18,12 +18,17 @@ import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { compressImage } from "./compress";
 import { errorText } from "./errors";
+import { Button, Field } from "./ui";
 
 type StageInfo = {
   _id: Id<"stages">;
   name: string;
   folder: string | null;
   thumb: string | null;
+  gridCells: number;
+  gridRows: number | null;
+  gridLines: boolean;
+  gridSnap: boolean;
 };
 type Player = {
   userId: Id<"users">;
@@ -33,6 +38,33 @@ type Player = {
 };
 export type BrowserTab = "stages" | "images";
 const DRAG = "application/x-d20-browser-item";
+// A library picture dragged out of the browser onto the board: JSON { id, w, h }.
+export const LIBRARY_DRAG = "application/x-d20-library-picture";
+
+// Compress, upload and add one picture to the campaign's library.
+export function useUploadPicture(campaignId: Id<"campaigns">) {
+  const getUrl = useMutation(api.images.generateUploadUrl);
+  const savePic = useMutation(api.library.add);
+  return async (file: File, folder?: string) => {
+    const { blob, width, height } = await compressImage(file);
+    const res = await fetch(await getUrl({ campaignId }), {
+      method: "POST",
+      headers: { "Content-Type": blob.type },
+      body: blob,
+    });
+    if (!res.ok) throw new Error("Upload failed");
+    const { storageId } = await res.json();
+    const id = await savePic({
+      campaignId,
+      storageId,
+      name: file.name.replace(/\.[^.]+$/, "") || "Picture",
+      folder,
+      w: width,
+      h: height,
+    });
+    return { id, w: width, h: height };
+  };
+}
 
 // One item in the grid, whichever tab: a stage or a library picture.
 type Item = {
@@ -80,8 +112,7 @@ export function StageBrowser({
   const updateStage = useMutation(api.stages.update);
   const removeStage = useMutation(api.stages.remove);
   const movePlayers = useMutation(api.stages.setPlayerStage);
-  const getUrl = useMutation(api.images.generateUploadUrl);
-  const savePic = useMutation(api.library.add);
+  const uploadPicture = useUploadPicture(campaignId);
   const updatePic = useMutation(api.library.update);
   const removePic = useMutation(api.library.remove);
   const [folder, setFolder] = useState<string | null>(null); // null = All
@@ -89,14 +120,16 @@ export function StageBrowser({
   const [query, setQuery] = useState("");
   const [dropOn, setDropOn] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Id<"stages"> | null>(null);
   const fail = (err: unknown) => alert(errorText(err));
   const images = tab === "images";
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) =>
+      e.key === "Escape" && (editing ? setEditing(null) : onClose());
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, editing]);
 
   const items: Item[] = images
     ? (library ?? []).map((p) => ({
@@ -158,25 +191,8 @@ export function StageBrowser({
 
   const upload = async (files: File[]) => {
     for (const [n, file] of files.entries()) {
-      setStatus(`Compressing ${n + 1} of ${files.length}`);
-      const { blob, width, height } = await compressImage(file);
       setStatus(`Uploading ${n + 1} of ${files.length}`);
-      const res = await fetch(await getUrl({ campaignId }), {
-        method: "POST",
-        headers: { "Content-Type": blob.type },
-        body: blob,
-      });
-      if (!res.ok) throw new Error("Upload failed");
-      const { storageId } = await res.json();
-      const name = file.name.replace(/\.[^.]+$/, "");
-      await savePic({
-        campaignId,
-        storageId,
-        name,
-        folder: folder ?? undefined,
-        w: width,
-        h: height,
-      });
+      await uploadPicture(file, folder ?? undefined);
     }
   };
 
@@ -453,7 +469,7 @@ export function StageBrowser({
               ? `Matching “${query.trim()}”`
               : (folder ??
                 (images
-                  ? "All images. Click one to place it on this scene"
+                  ? "All images. Click one to place it on this scene, or drag it onto the map"
                   : "All scenes"))}
           </p>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(128px,1fr))] gap-3">
@@ -490,7 +506,13 @@ export function StageBrowser({
                   onContextMenu={(e) => openMenu(e, { item: it })}
                   onDragStart={(e) => {
                     e.dataTransfer.setData(DRAG, it.id);
-                    e.dataTransfer.effectAllowed = "move";
+                    const pic = images && library?.find((p) => p._id === it.id);
+                    if (pic)
+                      e.dataTransfer.setData(
+                        LIBRARY_DRAG,
+                        JSON.stringify({ id: pic._id, w: pic.w, h: pic.h }),
+                      );
+                    e.dataTransfer.effectAllowed = "copyMove";
                   }}
                   className={`group relative flex flex-col gap-1.5 rounded-[10px] border p-1.5 ${isCurrent ? "border-accent bg-raised" : "border-line hover:bg-raised"}`}
                 >
@@ -554,9 +576,13 @@ export function StageBrowser({
                   {/* Card actions sit along the bottom of the thumbnail. */}
                   <span className="absolute right-2.5 bottom-[38px] flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
                     <button
-                      title="Rename"
+                      title={images ? "Rename" : "Scene settings"}
                       className={iconBtn}
-                      onClick={() => renameItem(it)}
+                      onClick={() =>
+                        images
+                          ? renameItem(it)
+                          : setEditing(it.id as Id<"stages">)
+                      }
                     >
                       <Pencil size={14} strokeWidth={1.5} />
                     </button>
@@ -602,6 +628,16 @@ export function StageBrowser({
           )}
         </main>
       </div>
+      {editing && (
+        <SceneSettings
+          key={editing}
+          stage={stages.find((s) => s._id === editing)!}
+          size={editing === current ? size : null}
+          folders={folders}
+          onError={fail}
+          onClose={() => setEditing(null)}
+        />
+      )}
       {menu && (
         <div
           role="menu"
@@ -715,5 +751,141 @@ function SizeForm({
         </button>
       )}
     </form>
+  );
+}
+
+// One scene's settings, Roll20 page-settings style: name, folder, size, grid.
+function SceneSettings({
+  stage,
+  size,
+  folders,
+  onError,
+  onClose,
+}: {
+  stage: StageInfo;
+  size: { cols: number; rows: number } | null; // effective size when it's the open scene
+  folders: string[];
+  onError: (err: unknown) => void;
+  onClose: () => void;
+}) {
+  const update = useMutation(api.stages.update);
+  const setSize = useMutation(api.stages.setSize);
+  const start = size ?? {
+    cols: stage.gridCells,
+    rows: stage.gridRows ?? stage.gridCells,
+  };
+  const [name, setName] = useState(stage.name);
+  const [folder, setFolder] = useState(stage.folder ?? "");
+  const [cols, setCols] = useState(start.cols);
+  const [rows, setRows] = useState(start.rows);
+  const [gridLines, setGridLines] = useState(stage.gridLines);
+  const [gridSnap, setGridSnap] = useState(stage.gridSnap);
+  const save = async () => {
+    await update({ stageId: stage._id, name, folder, gridLines, gridSnap });
+    if (cols !== start.cols || rows !== start.rows)
+      await setSize({ stageId: stage._id, cols, rows });
+    onClose();
+  };
+  const check = (
+    label: string,
+    hint: string,
+    on: boolean,
+    set: (on: boolean) => void,
+  ) => (
+    <label className="flex cursor-pointer items-start gap-3 rounded-[10px] p-2 hover:bg-raised">
+      <input
+        type="checkbox"
+        role="switch"
+        className="mt-0.5 size-4 accent-[var(--color-accent)]"
+        checked={on}
+        onChange={(e) => set(e.target.checked)}
+      />
+      <span>
+        <span className="block text-[14px]">{label}</span>
+        <span className="block text-[12px] text-fg3">{hint}</span>
+      </span>
+    </label>
+  );
+  return (
+    <div
+      className="absolute inset-0 z-20 grid place-items-center bg-deep/60 p-4"
+      onPointerDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <form
+        role="dialog"
+        aria-label="Scene settings"
+        className="flex max-h-full w-full max-w-sm flex-col gap-4 overflow-y-auto rounded-[14px] border border-line bg-card p-4 shadow-[0_12px_32px_rgba(0,0,0,0.5)]"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save().catch(onError);
+        }}
+      >
+        <h2 className="text-[15px] font-medium">Scene settings</h2>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Name">
+            <input
+              value={name}
+              maxLength={40}
+              required
+              onChange={(e) => setName(e.target.value)}
+            />
+          </Field>
+          <Field label="Folder">
+            <input
+              value={folder}
+              maxLength={40}
+              list="scene-folders"
+              placeholder="None"
+              onChange={(e) => setFolder(e.target.value)}
+            />
+          </Field>
+          <datalist id="scene-folders">
+            {folders.map((f) => (
+              <option key={f} value={f} />
+            ))}
+          </datalist>
+          <Field label="Width (squares)">
+            <input
+              type="number"
+              min={5}
+              max={200}
+              value={cols}
+              onChange={(e) => setCols(Number(e.target.value))}
+            />
+          </Field>
+          <Field label="Height (squares)">
+            <input
+              type="number"
+              min={5}
+              max={200}
+              value={rows}
+              onChange={(e) => setRows(Number(e.target.value))}
+            />
+          </Field>
+        </div>
+        <div className="-mx-2 flex flex-col">
+          {check(
+            "Grid lines",
+            "Show the square grid over the map, for everyone",
+            gridLines,
+            setGridLines,
+          )}
+          {check(
+            "Snap tokens to the grid",
+            "Off: tokens move freely instead of square by square",
+            gridSnap,
+            setGridSnap,
+          )}
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button type="button" size="sm" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" size="sm" variant="primary">
+            Save
+          </Button>
+        </div>
+      </form>
+    </div>
   );
 }

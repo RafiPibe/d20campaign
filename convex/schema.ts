@@ -72,6 +72,8 @@ export default defineSchema({
     gridCells: v.number(), // board width in grid squares
     gridRows: v.optional(v.number()), // board height; unset = grows to cover the map images
     fog: v.optional(v.boolean()), // fog of war on: players see only revealed areas
+    gridLines: v.optional(v.boolean()), // grid drawn over the map; unset = on
+    gridSnap: v.optional(v.boolean()), // tokens move in whole squares; unset = on, off = free moving
   }).index("by_campaignId", ["campaignId"]),
   // The DM's uploaded map pictures, reusable on any stage. Owns the stored file.
   library: defineTable({

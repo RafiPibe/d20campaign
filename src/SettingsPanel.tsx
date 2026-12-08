@@ -212,22 +212,16 @@ export function SettingsPanel({
             step={0.05}
             onChange={(hudScale) => setSettings({ hudScale })}
           />
-          <Toggle
-            k="grid"
-            label="Grid lines"
-            hint="Show the square grid over the map"
+          <Slider
+            label="Grid strength"
+            value={settings.gridStrength}
+            shown={`${Math.round(settings.gridStrength * 100)}%`}
+            hint="How dark the grid lines are. The DM turns the grid on or off per scene"
+            min={0.04}
+            max={0.4}
+            step={0.02}
+            onChange={(gridStrength) => setSettings({ gridStrength })}
           />
-          {settings.grid && (
-            <Slider
-              label="Grid strength"
-              value={settings.gridStrength}
-              shown={`${Math.round(settings.gridStrength * 100)}%`}
-              min={0.04}
-              max={0.4}
-              step={0.02}
-              onChange={(gridStrength) => setSettings({ gridStrength })}
-            />
-          )}
           <Toggle
             k="showNames"
             label="Always show token names"

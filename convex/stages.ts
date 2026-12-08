@@ -31,14 +31,16 @@ export const create = mutation({
   },
 });
 
-// Rename a stage or move it to a folder ("" = no folder).
+// Rename a stage, move it to a folder ("" = no folder), or change its grid.
 export const update = mutation({
   args: {
     stageId: v.id("stages"),
     name: v.optional(v.string()),
     folder: v.optional(v.string()),
+    gridLines: v.optional(v.boolean()),
+    gridSnap: v.optional(v.boolean()),
   },
-  handler: async (ctx, { stageId, name, folder }) => {
+  handler: async (ctx, { stageId, name, folder, gridLines, gridSnap }) => {
     await requireStage(ctx, stageId, "dm");
     if (name !== undefined && !cleanName(name))
       throw new ConvexError("Name the scene");
@@ -47,6 +49,8 @@ export const update = mutation({
       ...(folder !== undefined && {
         folder: folder.trim().slice(0, 40) || undefined,
       }),
+      ...(gridLines !== undefined && { gridLines }),
+      ...(gridSnap !== undefined && { gridSnap }),
     });
   },
 });

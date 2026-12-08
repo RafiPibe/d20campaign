@@ -158,6 +158,9 @@ async function loadOwned(
   return { token, me };
 }
 
+// Free-moving scenes (grid snap off) store fractions of a square; snapping is the client's call.
+const hundredths = (n: number) => Math.round(n * 100) / 100;
+
 export const move = mutation({
   args: { tokenId: v.id("tokens"), x: v.number(), y: v.number() },
   handler: async (ctx, { tokenId, x, y }) => {
@@ -165,8 +168,8 @@ export const move = mutation({
     const rec = recorder(ctx);
     await rec.touch("tokens", tokenId);
     await ctx.db.patch("tokens", tokenId, {
-      x: Math.round(x),
-      y: Math.round(y),
+      x: hundredths(x),
+      y: hundredths(y),
     });
     await rec.commit(token.campaignId, me);
   },
@@ -223,8 +226,8 @@ export const moveMany = mutation({
       last = await loadOwned(ctx, tokenId);
       await rec.touch("tokens", tokenId);
       await ctx.db.patch("tokens", tokenId, {
-        x: Math.round(x),
-        y: Math.round(y),
+        x: hundredths(x),
+        y: hundredths(y),
       });
     }
     if (last) await rec.commit(last.token.campaignId, last.me);
