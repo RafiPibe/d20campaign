@@ -69,7 +69,7 @@ export function EffectsPanel({
       <Toggle
         k="fxLinger"
         label="Linger"
-        hint="Stays on the map until it's removed. Click one to move it, drag its handle to resize, Delete to remove"
+        hint="Stays on the map until it's removed. With the Select tool, click one to move it, drag its handle to resize, Delete to remove"
       />
       {stageId && <Lingering stageId={stageId} meId={meId} isDm={isDm} />}
     </div>
@@ -270,7 +270,7 @@ export function EffectsLayer({
   );
 }
 
-/** With the Effects tool: lingering effects I can edit get a ring. Click to select, drag to move,
+/** With the Select tool: lingering effects I can edit get a ring. Click to select, drag to move,
  * drag the handle to resize. Lives inside the board's zoomed layer, so sizes are board px. */
 export function LingerEditor({
   stageId,
@@ -344,7 +344,7 @@ export function LingerEditor({
           aria-label={`${label(r.kind)}: drag to move`}
           aria-pressed={isSel}
           onPointerDown={(e) => drag(e, "move")}
-          className={`absolute z-30 cursor-move rounded-full border-dashed transition-colors ${isSel ? "border-accent" : "border-transparent hover:border-line-strong"}`}
+          className={`absolute z-[9] cursor-move rounded-full border-dashed transition-colors ${isSel ? "border-accent" : "border-transparent hover:border-line-strong"}`}
           style={{
             left: c.x - c.r,
             top: c.y - c.r,

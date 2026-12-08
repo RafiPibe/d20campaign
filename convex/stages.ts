@@ -25,7 +25,7 @@ export const create = mutation({
     return await ctx.db.insert("stages", {
       campaignId,
       name: cleanName(name) || `Scene ${count + 1}`,
-      folder: folder?.trim().slice(0, 40) || undefined,
+      folder: folder?.trim().slice(0, 200) || undefined,
       gridCells: 30,
     });
   },
@@ -47,7 +47,7 @@ export const update = mutation({
     await ctx.db.patch("stages", stageId, {
       ...(name !== undefined && { name: cleanName(name) }),
       ...(folder !== undefined && {
-        folder: folder.trim().slice(0, 40) || undefined,
+        folder: folder.trim().slice(0, 200) || undefined,
       }),
       ...(gridLines !== undefined && { gridLines }),
       ...(gridSnap !== undefined && { gridSnap }),

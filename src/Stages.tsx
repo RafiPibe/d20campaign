@@ -39,6 +39,28 @@ type Player = {
 export type BrowserTab = "stages" | "images";
 const DRAG = "application/x-d20-browser-item";
 // A library picture dragged out of the browser onto the board: JSON { id, w, h }.
+const FOLDER_DRAG = "application/x-d20-browser-folder";
+
+// Folders are paths: "Dungeon/Level 1" sits inside "Dungeon". A folder exists while something is in it.
+const parentOf = (f: string) => f.slice(0, Math.max(0, f.lastIndexOf("/")));
+const leaf = (f: string) => f.slice(f.lastIndexOf("/") + 1);
+const within = (f: string | null, root: string) =>
+  f === root || !!f?.startsWith(root + "/");
+const join = (parent: string | null, name: string) =>
+  parent ? `${parent}/${name}` : name;
+const askName = (title: string, value = "") =>
+  prompt(title, value)?.trim().replace(/\//g, "-").slice(0, 40) || null;
+// Parents first, then their subfolders, alphabetically by each level.
+const byPath = (a: string, b: string) => {
+  const x = a.split("/");
+  const y = b.split("/");
+  for (let i = 0; i < Math.min(x.length, y.length); i++) {
+    const c = x[i].localeCompare(y[i]);
+    if (c) return c;
+  }
+  return x.length - y.length;
+};
+
 export const LIBRARY_DRAG = "application/x-d20-library-picture";
 
 // Compress, upload and add one picture to the campaign's library.
@@ -145,20 +167,23 @@ export function StageBrowser({
         thumb: s.thumb,
       }));
   const folders = [
-    ...new Set([
-      ...items.map((i) => i.folder).filter((f): f is string => !!f),
-      ...extraFolders,
-    ]),
-  ].sort();
-  const count = (f: string) => items.filter((i) => i.folder === f).length;
+    ...new Set(
+      [...items.map((i) => i.folder), ...extraFolders].flatMap((f) =>
+        f ? f.split("/").map((_, n, a) => a.slice(0, n + 1).join("/")) : [],
+      ),
+    ),
+  ].sort(byPath);
+  const count = (f: string) => items.filter((i) => within(i.folder, f)).length;
   const q = query.trim().toLowerCase();
-  // Search looks everywhere; "All" shows loose items plus folder cards; a folder shows its items.
+  // Search looks everywhere; otherwise a folder (or All) shows its own items plus its subfolder cards.
   const shown = (
     q
       ? items.filter((i) => i.name.toLowerCase().includes(q))
       : items.filter((i) => i.folder === folder)
   ).sort((a, b) => a.name.localeCompare(b.name));
-  const folderCards = !q && folder === null ? folders : [];
+  const folderCards = q
+    ? []
+    : folders.filter((f) => parentOf(f) === (folder ?? ""));
   const currentStage = stages.find((s) => s._id === current);
   const players = members.filter((m) => m.role !== "dm");
 
@@ -173,17 +198,60 @@ export function StageBrowser({
         ? updatePic({ libraryId: id as Id<"library">, folder: to })
         : updateStage({ stageId: id as Id<"stages">, folder: to })
     ).catch(fail);
+  // Moves or renames a folder: everything inside it, subfolders too, follows.
+  const repath = (from: string, to: string) => {
+    if (from === to) return;
+    const swap = (f: string) => to + f.slice(from.length);
+    for (const it of items)
+      if (within(it.folder, from)) moveTo(it.id, swap(it.folder!));
+    setExtraFolders((list) => list.map((x) => (within(x, from) ? swap(x) : x)));
+    if (within(folder, from)) setFolder(swap(folder!));
+  };
+  // A folder target ("" = All) takes cards and other folders.
   const dropProps = (target: string) => ({
+    draggable: !!target,
+    onDragStart: (e: React.DragEvent) => {
+      e.dataTransfer.setData(FOLDER_DRAG, target);
+      e.dataTransfer.effectAllowed = "move";
+    },
+    onDragOver: (e: React.DragEvent) => {
+      const t = e.dataTransfer.types;
+      if (!t.includes(DRAG) && !t.includes(FOLDER_DRAG)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setDropOn(target);
+    },
+    onDragLeave: () => setDropOn(null),
+    onDrop: (e: React.DragEvent) => {
+      e.stopPropagation();
+      setDropOn(null);
+      const moved = e.dataTransfer.getData(FOLDER_DRAG);
+      if (moved) {
+        if (within(target, moved)) return; // not into itself
+        repath(moved, join(target, leaf(moved)));
+        return;
+      }
+      const id = e.dataTransfer.getData(DRAG);
+      if (id) moveTo(id, target);
+    },
+  });
+  // Dropping a card on another card puts both in a new folder where they were.
+  const cardDropProps = (it: Item) => ({
     onDragOver: (e: React.DragEvent) => {
       if (!e.dataTransfer.types.includes(DRAG)) return;
       e.preventDefault();
-      setDropOn(target);
+      setDropOn(`item:${it.id}`);
     },
     onDragLeave: () => setDropOn(null),
     onDrop: (e: React.DragEvent) => {
       setDropOn(null);
       const id = e.dataTransfer.getData(DRAG);
-      if (id) moveTo(id, target);
+      if (!id || id === it.id) return;
+      const name = askName("Name the new folder", "New folder");
+      if (!name) return;
+      const path = join(it.folder, name);
+      moveTo(id, path);
+      moveTo(it.id, path);
     },
   });
   const dropRing = (target: string) =>
@@ -229,25 +297,23 @@ export function StageBrowser({
         .then(() => it.id === current && onPick(null))
         .catch(fail);
   };
-  // A folder is just a name its items share, so renaming or deleting it updates each item.
-  // Deleting keeps the items: they move back to All.
+  // A folder is just a path its items share, so renaming or deleting it updates each item.
+  // Deleting keeps the items: they move up into the folder around it.
   const renameFolder = (f: string) => {
-    const to = prompt("Folder name", f)?.trim().slice(0, 40);
-    if (!to || to === f) return;
-    for (const it of items) if (it.folder === f) moveTo(it.id, to);
-    setExtraFolders((list) => list.map((x) => (x === f ? to : x)));
-    if (folder === f) setFolder(to);
+    const to = askName("Folder name", leaf(f));
+    if (to) repath(f, join(parentOf(f), to));
   };
   const deleteFolder = (f: string) => {
+    const up = parentOf(f);
     if (
       !confirm(
-        `Delete the folder "${f}"? Its ${count(f)} item(s) move back to All.`,
+        `Delete the folder "${leaf(f)}"? Its ${count(f)} item(s) move to ${up ? `"${leaf(up)}"` : "All"}.`,
       )
     )
       return;
-    for (const it of items) if (it.folder === f) moveTo(it.id, "");
-    setExtraFolders((list) => list.filter((x) => x !== f));
-    if (folder === f) setFolder(null);
+    for (const it of items) if (within(it.folder, f)) moveTo(it.id, up);
+    setExtraFolders((list) => list.filter((x) => !within(x, f)));
+    if (within(folder, f)) setFolder(up || null);
   };
   // Right-click menu, positioned inside the dialog (which is zoomed with the HUD scale).
   const dialog = useRef<HTMLDivElement>(null);
@@ -370,8 +436,11 @@ export function StageBrowser({
           aria-label="New folder"
           className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-accent text-deep hover:opacity-90"
           onClick={() => {
-            const name = prompt("Folder name")?.trim().slice(0, 40);
-            if (!name) return;
+            const typed = askName(
+              folder ? `New folder inside "${leaf(folder)}"` : "Folder name",
+            );
+            if (!typed) return;
+            const name = join(folder, typed);
             if (images) {
               setExtraFolders((f) => [...f, name]); // shows until you upload into it
               setFolder(name);
@@ -448,6 +517,7 @@ export function StageBrowser({
               onClick={() => setFolder(f)}
               onContextMenu={(e) => openMenu(e, { folder: f })}
               {...dropProps(f)}
+              style={{ paddingLeft: 8 + 14 * (f.split("/").length - 1) }}
               className={`flex h-8 w-full items-center gap-2 rounded-[8px] px-2 text-left text-[13px] ${folder === f && !q ? "bg-raised text-fg" : "text-fg2 hover:bg-raised"} ${dropRing(f)}`}
             >
               <Folder
@@ -455,7 +525,7 @@ export function StageBrowser({
                 strokeWidth={1.5}
                 className="shrink-0 text-accent"
               />
-              <span className="min-w-0 flex-1 truncate">{f}</span>
+              <span className="min-w-0 flex-1 truncate">{leaf(f)}</span>
               <span className="rounded-[4px] bg-deep px-1.5 text-[11px] text-fg3 tabular-nums">
                 {count(f)}
               </span>
@@ -467,7 +537,7 @@ export function StageBrowser({
           <p className="pb-3 text-[13px] text-fg2">
             {q
               ? `Matching “${query.trim()}”`
-              : (folder ??
+              : (folder?.split("/").join(" / ") ??
                 (images
                   ? "All images. Click one to place it on this scene, or drag it onto the map"
                   : "All scenes"))}
@@ -493,7 +563,7 @@ export function StageBrowser({
                     {count(f)}
                   </span>
                 </span>
-                <span className="truncate px-0.5 text-[13px]">{f}</span>
+                <span className="truncate px-0.5 text-[13px]">{leaf(f)}</span>
               </button>
             ))}
             {shown.map((it) => {
@@ -514,7 +584,8 @@ export function StageBrowser({
                       );
                     e.dataTransfer.effectAllowed = "copyMove";
                   }}
-                  className={`group relative flex flex-col gap-1.5 rounded-[10px] border p-1.5 ${isCurrent ? "border-accent bg-raised" : "border-line hover:bg-raised"}`}
+                  {...cardDropProps(it)}
+                  className={`group relative flex flex-col gap-1.5 rounded-[10px] border p-1.5 ${isCurrent ? "border-accent bg-raised" : "border-line hover:bg-raised"} ${dropRing(`item:${it.id}`)}`}
                 >
                   <button
                     onClick={() => openItem(it)}
@@ -591,7 +662,7 @@ export function StageBrowser({
                       className={iconBtn}
                       onClick={() => {
                         const to = prompt(
-                          "Folder (leave empty for none)",
+                          "Folder (empty for none, / for a folder inside a folder)",
                           it.folder ?? "",
                         );
                         if (to !== null) moveTo(it.id, to);
@@ -833,9 +904,9 @@ function SceneSettings({
           <Field label="Folder">
             <input
               value={folder}
-              maxLength={40}
+              maxLength={200}
               list="scene-folders"
-              placeholder="None"
+              placeholder="None (Dungeon/Level 1 nests)"
               onChange={(e) => setFolder(e.target.value)}
             />
           </Field>

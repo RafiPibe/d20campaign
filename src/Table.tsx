@@ -547,7 +547,7 @@ export function Table({
         )}
         {panel === "dice" && (
           <Popover onClose={() => setPanel(null)}>
-            <DiceRoller campaignId={campaignId} />
+            <DiceRoller campaignId={campaignId} isDm={isDm} />
           </Popover>
         )}
         <TurnOrder
@@ -1090,12 +1090,14 @@ function Board({
   const canDeleteDrawing = (d: { userId: Id<"users"> }) =>
     isDm || d.userId === meId;
   // One selection holds tokens and drawings together.
-  const select = (ids: Id<"tokens">[], drawingIds: Id<"drawings">[]) =>
+  const select = (ids: Id<"tokens">[], drawingIds: Id<"drawings">[]) => {
+    setFxSel(null);
     setSelected(
       ids.length || drawingIds.length
         ? { kind: "tokens", ids, drawings: drawingIds }
         : null,
     );
+  };
 
   // Keys: Backspace/Delete removes the selected tokens, Escape clears the selection,
   // holding Space turns a drag into panning. Ignored while typing.
@@ -1120,7 +1122,7 @@ function Board({
       } else if (
         (e.key === "Delete" || e.key === "Backspace") &&
         fxSel &&
-        tool === "fx"
+        tool === "select"
       ) {
         e.preventDefault();
         void removeFx({ effectId: fxSel });
@@ -1217,6 +1219,7 @@ function Board({
   const boardDown = (e: React.PointerEvent) => {
     setCropping(false);
     setFogSel(null); // a fog shape's own pointerdown stops this, so only empty-space clicks deselect
+    setFxSel(null); // same for a lingering effect's ring
     const pan =
       e.button === 1 || e.button === 2 || space.current || tool === "pan";
     if (pan) return panStart(e);
@@ -1224,10 +1227,7 @@ function Board({
     if (tool === "measure") return measureStart(e);
     if (tool === "draw") return drawStart(e);
     if (tool === "text") return textStart(e);
-    if (tool === "fx") {
-      if (fxSel) return setFxSel(null); // first click away from a selected effect just lets go
-      return fxStart(e);
-    }
+    if (tool === "fx") return fxStart(e);
     if (tool === "fog") return fogStart(e);
     // On the Map layer, clicking empty space deselects and dragging pans (no dead marquee).
     if (layer === "map") {
@@ -2286,14 +2286,18 @@ function Board({
               onCommit={(fogId, points) => void updateFog({ fogId, points })}
             />
           )}
-        {tool === "fx" && (
+        {/* Lingering effects are picked with the Select tool, like tokens. */}
+        {tool === "select" && layer !== "map" && (
           <LingerEditor
             stageId={stageId}
             meId={meId}
             isDm={isDm}
             zoom={view.s}
             selected={fxSel}
-            onSelect={setFxSel}
+            onSelect={(id) => {
+              setSelected(null);
+              setFxSel(id);
+            }}
           />
         )}
         {tokens?.map((t) => {

@@ -74,7 +74,7 @@ export const add = mutation({
       campaignId,
       storageId,
       name: name.trim().slice(0, 60) || "Map image",
-      folder: folder?.trim().slice(0, 40) || undefined,
+      folder: folder?.trim().slice(0, 200) || undefined,
       w: size(w),
       h: size(h),
     });
@@ -95,7 +95,7 @@ export const update = mutation({
     await ctx.db.patch("library", libraryId, {
       ...(name !== undefined && { name: name.trim().slice(0, 60) || pic.name }),
       ...(folder !== undefined && {
-        folder: folder.trim().slice(0, 40) || undefined,
+        folder: folder.trim().slice(0, 200) || undefined,
       }),
     });
   },

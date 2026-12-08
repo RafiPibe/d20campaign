@@ -13,7 +13,9 @@ const MODES = {
 } as const;
 
 // One click rolls N dice; the result still lands in the chat on the right.
-export function DiceRoller({ campaignId }: { campaignId: Id<"campaigns"> }) {
+export function DiceRoller({ campaignId, isDm }: { campaignId: Id<"campaigns">; isDm: boolean }) {
+  // Players don't get the GM option here; the DM sees every option.
+  const modes = (Object.keys(MODES) as (keyof typeof MODES)[]).filter((m) => isDm || m !== "gm");
   const send = useMutation(api.messages.send);
   const [mode, setMode] = useState<keyof typeof MODES>("all");
   const [error, setError] = useState<string | null>(null);
@@ -25,8 +27,8 @@ export function DiceRoller({ campaignId }: { campaignId: Id<"campaigns"> }) {
   return (
     <div className="flex flex-col gap-3">
       <h2 className="font-medium">Dice roller</h2>
-      <div className="grid grid-cols-3 gap-1 rounded-[10px] border border-line bg-deep p-1" role="tablist" aria-label="Who sees the roll">
-        {(Object.keys(MODES) as (keyof typeof MODES)[]).map((m) => (
+      <div className={`grid ${modes.length === 3 ? "grid-cols-3" : "grid-cols-2"} gap-1 rounded-[10px] border border-line bg-deep p-1`} role="tablist" aria-label="Who sees the roll">
+        {modes.map((m) => (
           <button
             key={m}
             role="tab"
