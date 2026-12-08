@@ -32,6 +32,7 @@ import {
   FolderOpen,
   Type,
   WandSparkles,
+  ListOrdered,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
@@ -152,6 +153,8 @@ export function Table({
     for (const url of thumbs.split("|")) if (url) new Image().src = url;
   }, [thumbs]);
   const addImage = useMutation(api.images.add);
+  const turnList = useQuery(api.turns.list, { campaignId }); // null while the window is closed
+  const setTurnsOpen = useMutation(api.turns.setOpen);
   const stage = campaign && pickStage(campaign, stagePick);
   const stageId = stage?._id;
   // The DM's view is their own: pin it to whatever stage they're on (also after that stage
@@ -417,6 +420,19 @@ export function Table({
         >
           <D20Icon />
         </RailButton>
+        {isDm && (
+          <RailButton
+            label="Turn order: show or hide it for everyone"
+            active={!!turnList}
+            onClick={() =>
+              void setTurnsOpen({ campaignId, open: !turnList }).catch((e) =>
+                alert(errorText(e)),
+              )
+            }
+          >
+            <ListOrdered size={18} strokeWidth={1.5} />
+          </RailButton>
+        )}
         {isDm && (
           <RailButton
             label="Scenes and images: browse, organise in folders, upload, move the players"

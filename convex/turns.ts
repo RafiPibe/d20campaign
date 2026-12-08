@@ -157,6 +157,15 @@ export const next = mutation({
   },
 });
 
+// DM: show or hide the turn order window for everyone. Hiding keeps the order; End clears it.
+export const setOpen = mutation({
+  args: { campaignId: v.id("campaigns"), open: v.boolean() },
+  handler: async (ctx, { campaignId, open }) => {
+    await requireMember(ctx, campaignId, "dm");
+    await ctx.db.patch("campaigns", campaignId, { turnsOpen: open });
+  },
+});
+
 // DM: end the encounter. Clears the order and closes the window for everyone.
 export const end = mutation({
   args: { campaignId: v.id("campaigns") },
