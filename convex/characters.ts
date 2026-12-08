@@ -1,10 +1,30 @@
-import { ConvexError, v } from "convex/values";
+import { ConvexError, v, type Infer } from "convex/values";
 import { mutation, query, type MutationCtx } from "./_generated/server";
-import type { Id } from "./_generated/dataModel";
 import { requireMember } from "./access";
-import { tokenFrameValidator } from "./schema";
+import { barValidator, tokenFrameValidator } from "./schema";
+import type { Doc, Id } from "./_generated/dataModel";
+
+// What a viewer may see of a character's nameplate and bars: GM-only ones never reach players.
+export function forViewer(c: Doc<"characters"> | null, isDm: boolean) {
+  return {
+    nameGmOnly: c?.nameGmOnly ?? false,
+    hideName: !isDm && !!c?.nameGmOnly,
+    bars: (c?.bars ?? []).map((b) => (isDm || !b.gmOnly ? b : {})),
+  };
+}
 
 const MAX = 200;
+
+const num = (n: number | undefined) =>
+  n !== undefined && Number.isFinite(n)
+    ? Math.round(Math.max(-99999, Math.min(99999, n)))
+    : undefined;
+const cleanBar = (b: Infer<typeof barValidator>) => ({
+  value: num(b.value),
+  max: num(b.max),
+  show: b.show,
+  gmOnly: b.gmOnly,
+});
 
 export const list = query({
   args: { campaignId: v.id("campaigns") },
@@ -22,6 +42,7 @@ export const list = query({
     return await Promise.all(
       mine.map(async (c) => ({
         ...c,
+        ...forViewer(c, me.role === "dm"),
         frame: c.frame ?? ("bronze" as const),
         imageUrl: c.imageId ? await ctx.storage.getUrl(c.imageId) : null,
       })),
@@ -70,11 +91,22 @@ export const update = mutation({
     folder: v.optional(v.string()), // "" moves it out of any folder
     frame: v.optional(tokenFrameValidator),
     showName: v.optional(v.boolean()),
+    nameGmOnly: v.optional(v.boolean()),
+    bars: v.optional(v.array(barValidator)),
     controllers: v.optional(v.array(v.id("users"))),
   },
   handler: async (
     ctx,
-    { characterId, name, folder, frame, showName, controllers },
+    {
+      characterId,
+      name,
+      folder,
+      frame,
+      showName,
+      nameGmOnly,
+      bars,
+      controllers,
+    },
   ) => {
     const c = await loadForDm(ctx, characterId);
     if (controllers) {
@@ -96,6 +128,8 @@ export const update = mutation({
       }),
       ...(frame !== undefined && { frame }),
       ...(showName !== undefined && { showName }),
+      ...(nameGmOnly !== undefined && { nameGmOnly }),
+      ...(bars && { bars: bars.slice(0, 3).map(cleanBar) }),
       ...(controllers && { controllers: [...new Set(controllers)] }),
     });
   },

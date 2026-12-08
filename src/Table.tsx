@@ -42,6 +42,7 @@ import usePresence from "@convex-dev/presence/react";
 import { Button, D20Icon } from "./ui";
 import { errorText } from "./errors";
 import { CHARACTER_DRAG, Characters } from "./Characters";
+import { BAR_COLORS } from "./color";
 import { TokenDisc, type TokenFrame } from "./TokenFrame";
 import { MarkerBadges, MarkerPicker } from "./Markers";
 import { SettingsPanel } from "./SettingsPanel";
@@ -62,8 +63,15 @@ import { ColorPicker } from "./ColorPicker";
 import { TextEntry, TextPanel, TextShape } from "./TextTool";
 import { TurnOrder } from "./TurnOrder";
 import { EffectsLayer, EffectsPanel, LingerEditor } from "./Effects";
-import { castHere, type Fx, play as playFx, setAim } from "./fx";
-import { ELEMENTS, isHold, modeOf } from "../convex/effectTypes";
+import {
+  active as liveFx,
+  castHere,
+  type Fx,
+  place as placeHere,
+  play as playFx,
+  setAim,
+} from "./fx";
+import { ELEMENTS, isHold, modeOf, ring } from "../convex/effectTypes";
 import {
   LIBRARY_DRAG,
   StageBrowser,
@@ -1010,7 +1018,36 @@ function Board({
   const endFx = useMutation(api.effects.end);
   const moveFx = useMutation(api.effects.move);
   const removeFx = useMutation(api.effects.remove);
-  const [fxSel, setFxSel] = useState<Id<"effects"> | null>(null);
+  // Selected lingering effects: part of the selection, alongside tokens and drawings.
+  const [fxSel, setFxSel] = useState<Id<"effects">[]>([]);
+  const fxRows = useQuery(api.effects.recent, { stageId });
+  const placeFx = useMutation(api.effects.place);
+  // Selected effects ride along with a group drag: live on this screen, saved on drop.
+  const shiftFx = (
+    ids: Id<"effects">[],
+    dx: number,
+    dy: number,
+    save: boolean,
+  ) => {
+    for (const id of ids) {
+      const row = fxRows?.find((x) => x._id === id);
+      if (!row) continue;
+      const fx = liveFx.find((f) => f.rowId === id);
+      const pts = row.points.map((p, i) => p + (i % 2 ? dy : dx));
+      const scale = row.scale ?? 1;
+      if (fx) {
+        fx.busy = true; // ignore the server's old spot until the new one lands
+        placeHere(fx, pts, scale);
+      }
+      const done = () => fx && (fx.busy = false);
+      if (!save) continue;
+      if (!dx && !dy) done();
+      else
+        void placeFx({ effectId: id, points: pts, scale })
+          .catch((err) => console.warn("Effect not moved", err))
+          .finally(done);
+    }
+  };
   const removeDrawing = useMutation(api.drawings.remove);
   const setDrawingsHidden = useMutation(api.drawings.setHidden);
   const moveDrawings = useMutation(api.drawings.move).withOptimisticUpdate(
@@ -1070,6 +1107,7 @@ function Board({
   if (prevLayer !== layer) {
     setPrevLayer(layer);
     setSelected(null);
+    setFxSel([]);
     setCropping(false);
   }
   const { showNames } = useSettings();
@@ -1090,8 +1128,12 @@ function Board({
   const canDeleteDrawing = (d: { userId: Id<"users"> }) =>
     isDm || d.userId === meId;
   // One selection holds tokens and drawings together.
-  const select = (ids: Id<"tokens">[], drawingIds: Id<"drawings">[]) => {
-    setFxSel(null);
+  const select = (
+    ids: Id<"tokens">[],
+    drawingIds: Id<"drawings">[],
+    fx: Id<"effects">[] = [],
+  ) => {
+    setFxSel(fx);
     setSelected(
       ids.length || drawingIds.length
         ? { kind: "tokens", ids, drawings: drawingIds }
@@ -1118,32 +1160,27 @@ function Board({
       } else if (e.key === "Escape") {
         setSelected(null);
         setFogSel(null);
-        setFxSel(null);
-      } else if (
-        (e.key === "Delete" || e.key === "Backspace") &&
-        fxSel &&
-        tool === "select"
-      ) {
-        e.preventDefault();
-        void removeFx({ effectId: fxSel });
-        setFxSel(null);
+        setFxSel([]);
       } else if ((e.key === "Delete" || e.key === "Backspace") && fogSel) {
         e.preventDefault();
         void removeFog({ fogId: fogSel });
         setFogSel(null);
       } else if (
         (e.key === "Delete" || e.key === "Backspace") &&
-        selected?.kind === "tokens"
+        (selected?.kind === "tokens" || fxSel.length)
       ) {
+        const sel = selected?.kind === "tokens" ? selected : null;
         const doomed = (tokens ?? []).filter(
-          (t) => selected.ids.includes(t._id) && canControl(t),
+          (t) => sel?.ids.includes(t._id) && canControl(t),
         );
-        const scribbles = selected.drawings ?? [];
-        if (!doomed.length && !scribbles.length) return;
+        const scribbles = sel?.drawings ?? [];
+        if (!doomed.length && !scribbles.length && !fxSel.length) return;
         e.preventDefault();
         for (const t of doomed) void removeToken({ tokenId: t._id });
         for (const id of scribbles) void removeDrawing({ drawingId: id });
+        for (const id of fxSel) void removeFx({ effectId: id });
         setSelected(null);
+        setFxSel([]);
       }
     };
     const up = (e: KeyboardEvent) => {
@@ -1216,10 +1253,32 @@ function Board({
     };
   };
 
+  // Select tool: holding the left button still on the map for a moment pings everyone there.
+  const sendPing = useMutation(api.pings.send);
+  const holdToPing = (e: React.PointerEvent) => {
+    const [sx, sy] = [e.clientX, e.clientY];
+    const at = toBoard(sx, sy);
+    const stop = () => {
+      clearTimeout(timer);
+      removeEventListener("pointermove", moved);
+      removeEventListener("pointerup", stop);
+    };
+    const moved = (m: PointerEvent) =>
+      Math.hypot(m.clientX - sx, m.clientY - sy) > 6 && stop();
+    const timer = setTimeout(() => {
+      stop();
+      void sendPing({ stageId, x: at.x, y: at.y });
+    }, 600);
+    addEventListener("pointermove", moved);
+    addEventListener("pointerup", stop);
+  };
+
   const boardDown = (e: React.PointerEvent) => {
     setCropping(false);
     setFogSel(null); // a fog shape's own pointerdown stops this, so only empty-space clicks deselect
-    setFxSel(null); // same for a lingering effect's ring
+    // Same for a lingering effect's ring; Shift+drag on the map keeps them to add more.
+    if (!(tool === "select" && (e.shiftKey || e.ctrlKey || e.metaKey)))
+      setFxSel([]);
     const pan =
       e.button === 1 || e.button === 2 || space.current || tool === "pan";
     if (pan) return panStart(e);
@@ -1229,6 +1288,7 @@ function Board({
     if (tool === "text") return textStart(e);
     if (tool === "fx") return fxStart(e);
     if (tool === "fog") return fogStart(e);
+    holdToPing(e);
     // On the Map layer, clicking empty space deselects and dragging pans (no dead marquee).
     if (layer === "map") {
       setSelected(null);
@@ -1238,6 +1298,7 @@ function Board({
     const adding = e.shiftKey || e.ctrlKey || e.metaKey;
     const keep = adding ? selectedIds : [];
     const keepDrawings = adding ? selectedDrawings : [];
+    const keepFx = adding ? fxSel : [];
     if (!adding) setSelected(null);
     const a = toBoard(e.clientX, e.clientY);
     const el = e.currentTarget as HTMLElement;
@@ -1283,9 +1344,19 @@ function Board({
           );
         })
         .map((d) => d._id);
+      const hitFx = (fxRows ?? [])
+        .filter((x) => {
+          if (!x.linger || !(isDm || x.userId === meId)) return false;
+          const c = ring(x.kind, x.points, x.scale ?? 1);
+          return (
+            c.x - c.r < r && c.x + c.r > l && c.y - c.r < b && c.y + c.r > t
+          );
+        })
+        .map((x) => x._id);
       select(
         [...new Set([...keep, ...hit])],
         [...new Set([...keepDrawings, ...hitDrawings])],
+        [...new Set([...keepFx, ...hitFx])],
       );
     };
     el.addEventListener("pointermove", move);
@@ -1580,36 +1651,54 @@ function Board({
         selectedDrawings.includes(id)
           ? selectedDrawings.filter((x) => x !== id)
           : [...selectedDrawings, id],
+        fxSel,
       );
       return;
     }
     const inSelection = selectedDrawings.includes(id);
-    const groupDrawings = inSelection ? selectedDrawings : [id];
-    const group = inSelection
-      ? (tokens ?? []).filter(
-          (x) => selectedIds.includes(x._id) && canControl(x),
-        )
-      : [];
     if (!inSelection) select([], [id]);
+    groupDrag(
+      e,
+      inSelection
+        ? (tokens ?? []).filter(
+            (x) => selectedIds.includes(x._id) && canControl(x),
+          )
+        : [],
+      inSelection ? selectedDrawings : [id],
+      inSelection ? fxSel : [],
+    );
+  };
+
+  // Drag drawings and lingering effects, plus any tokens selected with them.
+  const groupDrag = (
+    e: React.PointerEvent,
+    group: Token[],
+    groupDrawings: Id<"drawings">[],
+    groupFx: Id<"effects">[],
+  ) => {
     const snap = group.length > 0 && gridSnap; // keep drawings lined up with the tokens they move with
     dragBoard(
       e,
       view.s,
-      (dx, dy) =>
+      (dx, dy) => {
         setDrag({
-          ids: [...group.map((g) => g._id), ...groupDrawings],
+          ids: [...group.map((g) => g._id), ...groupDrawings, ...groupFx],
           dx,
           dy,
           grow: 0,
           snap,
-        }),
+        });
+        shiftFx(groupFx, dx, dy, false);
+      },
       (dx, dy) => {
         setDrag(null);
         const sx = snap ? Math.round(dx / CELL) : dx / CELL;
         const sy = snap ? Math.round(dy / CELL) : dy / CELL;
         const [ox, oy] = snap ? [sx * CELL, sy * CELL] : [dx, dy];
+        shiftFx(groupFx, ox, oy, true);
         if (!ox && !oy) return;
-        void moveDrawings({ drawingIds: groupDrawings, dx: ox, dy: oy });
+        if (groupDrawings.length)
+          void moveDrawings({ drawingIds: groupDrawings, dx: ox, dy: oy });
         if (group.length)
           void moveMany({
             moves: group.map((g) => ({
@@ -1637,13 +1726,14 @@ function Board({
       const ids = selectedIds.includes(t._id)
         ? selectedIds.filter((id) => id !== t._id)
         : [...selectedIds, t._id];
-      select(ids, selectedDrawings);
+      select(ids, selectedDrawings, fxSel);
       return;
     }
     // Dragging a token that's part of a selection moves the whole group.
     const inSelection = selectedIds.includes(t._id);
     const groupIds = inSelection ? selectedIds : [t._id];
     const groupDrawings = inSelection ? selectedDrawings : [];
+    const groupFx = inSelection ? fxSel : [];
     if (!inSelection) select([t._id], []);
     const group = (tokens ?? []).filter(
       (x) => groupIds.includes(x._id) && canControl(x),
@@ -1681,12 +1771,13 @@ function Board({
       (dx, dy) => {
         last = { dx, dy };
         setDrag({
-          ids: [...group.map((g) => g._id), ...groupDrawings],
+          ids: [...group.map((g) => g._id), ...groupDrawings, ...groupFx],
           dx,
           dy,
           grow: 0,
           snap: gridSnap,
         });
+        shiftFx(groupFx, dx, dy, false);
       },
       (dx, dy) => {
         removeEventListener("mousedown", waypoint, true);
@@ -1696,6 +1787,7 @@ function Board({
         setDrag(null);
         const sx = gridSnap ? Math.round(dx / CELL) : dx / CELL;
         const sy = gridSnap ? Math.round(dy / CELL) : dy / CELL;
+        shiftFx(groupFx, sx * CELL, sy * CELL, true);
         if (!sx && !sy) return;
         if (groupDrawings.length)
           void moveDrawings({
@@ -2294,10 +2386,31 @@ function Board({
             isDm={isDm}
             zoom={view.s}
             selected={fxSel}
-            onSelect={(id) => {
-              setSelected(null);
-              setFxSel(id);
-            }}
+            grouped={
+              fxSel.length + selectedIds.length + selectedDrawings.length > 1
+            }
+            drag={drag}
+            onSelect={(id, toggle) =>
+              toggle
+                ? select(
+                    selectedIds,
+                    selectedDrawings,
+                    fxSel.includes(id)
+                      ? fxSel.filter((x) => x !== id)
+                      : [...fxSel, id],
+                  )
+                : select([], [], [id])
+            }
+            onGroupDrag={(e) =>
+              groupDrag(
+                e,
+                (tokens ?? []).filter(
+                  (x) => selectedIds.includes(x._id) && canControl(x),
+                ),
+                selectedDrawings,
+                fxSel,
+              )
+            }
           />
         )}
         {tokens?.map((t) => {
@@ -2333,6 +2446,25 @@ function Board({
                 className="size-full"
               />
               <MarkerBadges markers={t.markers ?? []} px={px} />
+              {/* Token bars from the character: shown ones with a max, stacked above the token. */}
+              <div className="pointer-events-none absolute bottom-full mb-1 flex w-full flex-col gap-[3px] px-1">
+                {t.bars.map((b, i) =>
+                  "show" in b && b.show && b.max ? (
+                    <div
+                      key={i}
+                      className="h-[7px] overflow-hidden rounded-full bg-deep/85 shadow-[0_0_0_1px_rgba(0,0,0,0.45)]"
+                    >
+                      <div
+                        className="h-full rounded-full transition-[width] duration-200"
+                        style={{
+                          width: `${Math.max(0, Math.min(1, (b.value ?? 0) / b.max)) * 100}%`,
+                          background: BAR_COLORS[i],
+                        }}
+                      />
+                    </div>
+                  ) : null,
+                )}
+              </div>
               {find?.id === t._id && (
                 // Picked in the turn order: rings out from the token a few times.
                 <span
@@ -2350,12 +2482,16 @@ function Board({
                   }}
                 />
               )}
-              <span
-                className={`pointer-events-none absolute top-full mt-1 rounded-[6px] bg-deep/90 px-2 py-0.5 text-[16px] whitespace-nowrap transition-opacity ${isSel || d || t.showName || showNames ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
-              >
-                {t.name}
-                {t.hidden && <span className="text-fg3"> · GM</span>}
-              </span>
+              {!t.hideName && (
+                <span
+                  className={`pointer-events-none absolute top-full mt-1 rounded-[6px] bg-deep/90 px-2 py-0.5 text-[16px] whitespace-nowrap transition-opacity ${isSel || d || t.showName || showNames ? "opacity-100" : "opacity-0 group-hover:opacity-100"}`}
+                >
+                  {t.name}
+                  {(t.hidden || t.nameGmOnly) && (
+                    <span className="text-fg3"> · GM</span>
+                  )}
+                </span>
+              )}
               {mine && isSel && selectedIds.length === 1 && (
                 <div
                   title="Drag to rotate (Shift snaps to 15°)"

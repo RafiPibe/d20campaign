@@ -37,6 +37,14 @@ export const measurementValidator = v.object({
   }),
 });
 
+// Token bars (HP and the like): up to 3, green / blue / red. Empty max = bar not in use.
+export const barValidator = v.object({
+  value: v.optional(v.number()),
+  max: v.optional(v.number()),
+  show: v.optional(v.boolean()), // drawn above the character's tokens
+  gmOnly: v.optional(v.boolean()), // only the DM sees it
+});
+
 export const tokenFrameValidator = v.union(
   v.literal("gold"),
   v.literal("silver"),
@@ -120,6 +128,8 @@ export default defineSchema({
     imageId: v.optional(v.id("_storage")),
     frame: v.optional(tokenFrameValidator),
     showName: v.optional(v.boolean()), // name label always visible under its tokens
+    nameGmOnly: v.optional(v.boolean()), // name label only for the DM
+    bars: v.optional(v.array(barValidator)),
     controllers: v.array(v.id("users")),
   }).index("by_campaignId", ["campaignId"]),
   // Map layer: pictures the DM places, moves and resizes. Position and size in board pixels.

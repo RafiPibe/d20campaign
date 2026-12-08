@@ -2,6 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
 import { requireMember, requireStage, stageAccess } from "./access";
 import { recorder } from "./history";
+import { forViewer } from "./characters";
 
 export const list = query({
   args: { stageId: v.id("stages") },
@@ -27,6 +28,7 @@ export const list = query({
           controllers: c?.controllers ?? [],
           frame: c ? (c.frame ?? ("bronze" as const)) : undefined,
           showName: c?.showName ?? false,
+          ...forViewer(c, me.role === "dm"),
           imageUrl: c?.imageId ? await ctx.storage.getUrl(c.imageId) : null,
         };
       }),

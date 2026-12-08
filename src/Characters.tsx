@@ -1,16 +1,20 @@
 import { useMutation, useQuery } from "convex/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   ChevronDown,
   Folder,
   FolderPlus,
   ImageUp,
+  MoreHorizontal,
   Plus,
   Trash2,
+  X,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { compressImage } from "./compress";
+import { BAR_COLORS } from "./color";
 import { errorText } from "./errors";
 import { TokenDisc, TokenFramePicker } from "./TokenFrame";
 import { Button, Field } from "./ui";
@@ -192,8 +196,28 @@ function CharacterRow({
   const controllerNames = members
     .filter((m) => c.controllers.includes(m.userId))
     .map((m) => m.name);
+  const [sheet, setSheet] = useState(false);
   return (
-    <div className={`rounded-[10px] ${open ? "bg-card" : ""}`}>
+    <div
+      className={`group/row relative rounded-[10px] ${open ? "bg-card" : ""}`}
+    >
+      {isDm && (
+        <button
+          title="Character settings: token bars, nameplate"
+          aria-label={`${c.name} settings`}
+          onClick={() => setSheet(true)}
+          className="absolute top-2 right-1.5 z-10 grid size-8 place-items-center rounded-[8px] text-fg3 hover:bg-raised hover:text-fg"
+        >
+          <MoreHorizontal size={16} strokeWidth={1.5} />
+        </button>
+      )}
+      {sheet && (
+        <CharacterSheet
+          c={c}
+          members={members}
+          onClose={() => setSheet(false)}
+        />
+      )}
       <button
         draggable
         onDragStart={(e) => {
@@ -202,7 +226,7 @@ function CharacterRow({
         }}
         onClick={onToggle}
         aria-expanded={open}
-        className="flex h-12 w-full cursor-grab items-center gap-3 rounded-[10px] px-2 text-left transition-colors hover:bg-raised"
+        className={`flex h-12 w-full cursor-grab items-center gap-3 rounded-[10px] px-2 text-left transition-colors hover:bg-raised ${isDm ? "pr-10" : ""}`}
       >
         <Avatar c={c} />
         <span className="min-w-0 flex-1">
@@ -309,6 +333,18 @@ function CharacterEditor({ c, members }: { c: Character; members: Member[] }) {
         />
         Always show name on the map
       </label>
+      <label className="flex cursor-pointer items-center gap-2 text-[13px] text-fg2">
+        <input
+          type="checkbox"
+          role="switch"
+          className="size-4 accent-[var(--color-accent)]"
+          checked={c.nameGmOnly}
+          onChange={(e) =>
+            save({ characterId: c._id, nameGmOnly: e.target.checked })
+          }
+        />
+        Name only for the GM
+      </label>
       <Field label="Name">
         <input
           value={name}
@@ -322,6 +358,24 @@ function CharacterEditor({ c, members }: { c: Character; members: Member[] }) {
         <legend className="mb-1 text-[13px] text-fg2">Controlled by</legend>
         {players.length === 0 && (
           <p className="text-[12px] text-fg3">No players have joined yet</p>
+        )}
+        {players.length > 1 && (
+          <label className="flex h-8 cursor-pointer items-center gap-2 rounded-[8px] px-1 text-[14px] hover:bg-raised">
+            <input
+              type="checkbox"
+              className="size-4 accent-[var(--color-accent)]"
+              checked={players.every((m) => c.controllers.includes(m.userId))}
+              onChange={(e) =>
+                save({
+                  characterId: c._id,
+                  controllers: e.target.checked
+                    ? players.map((m) => m.userId)
+                    : [],
+                })
+              }
+            />
+            Select all
+          </label>
         )}
         {players.map((m) => (
           <label
@@ -363,5 +417,136 @@ function CharacterEditor({ c, members }: { c: Character; members: Member[] }) {
         Delete character
       </Button>
     </div>
+  );
+}
+
+// The bigger settings window from the "..." button: everything in the row editor, plus token bars.
+function CharacterSheet({
+  c,
+  members,
+  onClose,
+}: {
+  c: Character;
+  members: Member[];
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return createPortal(
+    <div
+      className="hud fixed inset-0 z-50 grid place-items-center bg-deep/60 p-4"
+      onPointerDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-label={`${c.name} settings`}
+        className="flex max-h-full w-full max-w-3xl flex-col overflow-hidden rounded-[14px] border border-line bg-card shadow-[0_12px_32px_rgba(0,0,0,0.5)]"
+      >
+        <header className="flex items-center justify-between border-b border-line px-4 py-3">
+          <h2 className="font-medium">{c.name}</h2>
+          <button
+            aria-label="Close"
+            onClick={onClose}
+            className="grid size-8 place-items-center rounded-[8px] text-fg2 hover:bg-raised hover:text-fg"
+          >
+            <X size={16} strokeWidth={1.5} />
+          </button>
+        </header>
+        <div className="grid min-h-0 gap-4 overflow-y-auto p-4 sm:grid-cols-2">
+          <section>
+            <h3 className="px-2 pb-1 text-[13px] text-fg2">General</h3>
+            <CharacterEditor c={c} members={members} />
+          </section>
+          <section className="flex flex-col gap-3">
+            <h3 className="text-[13px] text-fg2">Token bars</h3>
+            <BarsEditor c={c} />
+          </section>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+type Bar = Character["bars"][number];
+
+// Three bars: value / max, shown on the token or not, and whether players see it.
+function BarsEditor({ c }: { c: Character }) {
+  const update = useMutation(api.characters.update);
+  const [bars, setBars] = useState<Bar[]>(() =>
+    [0, 1, 2].map((i) => c.bars[i] ?? {}),
+  );
+  const [error, setError] = useState<string | null>(null);
+  const save = (next: Bar[]) => {
+    setBars(next);
+    void update({ characterId: c._id, bars: next }).catch((e) =>
+      setError(errorText(e)),
+    );
+  };
+  const set = (i: number, patch: Partial<Bar>) =>
+    bars.map((b, j) => (j === i ? { ...b, ...patch } : b));
+  const num = (s: string) => (s.trim() === "" ? undefined : Number(s));
+  const box =
+    "h-8 w-20 rounded-[8px] border border-line bg-raised px-2 text-center text-[14px] tabular-nums outline-none focus:border-accent";
+  const toggle = (i: number, k: "show" | "gmOnly", label: string) => (
+    <label className="flex cursor-pointer items-center gap-1.5 text-[12px] text-fg2">
+      <input
+        type="checkbox"
+        className="size-3.5 accent-[var(--color-accent)]"
+        checked={!!bars[i][k]}
+        onChange={(e) => save(set(i, { [k]: e.target.checked }))}
+      />
+      {label}
+    </label>
+  );
+  return (
+    <>
+      {bars.map((b, i) => (
+        <div
+          key={i}
+          className="flex flex-col gap-1.5 rounded-[10px] border border-line p-2.5"
+        >
+          <div className="flex items-center gap-2 text-[13px]">
+            <span
+              className="size-2.5 rounded-full"
+              style={{ background: BAR_COLORS[i] }}
+            />
+            Bar {i + 1}
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="number"
+              aria-label={`Bar ${i + 1} value`}
+              placeholder="Value"
+              className={box}
+              value={b.value ?? ""}
+              onChange={(e) => setBars(set(i, { value: num(e.target.value) }))}
+              onBlur={() => save(bars)}
+            />
+            <span className="text-fg3">/</span>
+            <input
+              type="number"
+              aria-label={`Bar ${i + 1} max`}
+              placeholder="Max"
+              className={box}
+              value={b.max ?? ""}
+              onChange={(e) => setBars(set(i, { max: num(e.target.value) }))}
+              onBlur={() => save(bars)}
+            />
+          </div>
+          <div className="flex gap-4">
+            {toggle(i, "show", "Show on token")}
+            {toggle(i, "gmOnly", "GM only")}
+          </div>
+        </div>
+      ))}
+      <p className="text-[12px] text-fg3">
+        Shared by every token of this character. A bar shows once it has a max
+      </p>
+      {error && <p className="text-[13px] text-neg">{error}</p>}
+    </>
   );
 }

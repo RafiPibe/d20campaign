@@ -278,14 +278,20 @@ export function LingerEditor({
   isDm,
   zoom,
   selected,
+  grouped,
+  drag: groupMove,
   onSelect,
+  onGroupDrag,
 }: {
   stageId: Id<"stages">;
   meId: Id<"users">;
   isDm: boolean;
   zoom: number;
-  selected: Id<"effects"> | null;
-  onSelect: (id: Id<"effects">) => void;
+  selected: Id<"effects">[];
+  grouped: boolean; // more than one thing selected: dragging a selected ring moves them all
+  drag: { ids: string[]; dx: number; dy: number } | null; // a group drag in progress
+  onSelect: (id: Id<"effects">, toggle: boolean) => void;
+  onGroupDrag: (e: React.PointerEvent) => void;
 }) {
   const rows = useQuery(api.effects.recent, { stageId });
   const placeFx = useMutation(api.effects.place);
@@ -301,11 +307,19 @@ export function LingerEditor({
     const cur =
       live?.id === r._id ? live : { pts: r.points, scale: r.scale ?? 1 };
     const c = ring(r.kind, cur.pts, cur.scale);
-    const isSel = selected === r._id;
+    if (groupMove?.ids.includes(r._id)) {
+      c.x += groupMove.dx;
+      c.y += groupMove.dy;
+    }
+    const isSel = selected.includes(r._id);
     const drag = (e: React.PointerEvent, how: "move" | "size") => {
       if (e.button !== 0) return; // right/middle drag still pans
       e.stopPropagation();
-      onSelect(r._id);
+      // Shift/Ctrl/Cmd-click adds or removes it, like tokens.
+      if (how === "move" && (e.shiftKey || e.ctrlKey || e.metaKey))
+        return onSelect(r._id, true);
+      if (how === "move" && isSel && grouped) return onGroupDrag(e);
+      onSelect(r._id, false);
       const el = e.currentTarget as HTMLElement;
       el.setPointerCapture(e.pointerId);
       const [sx, sy] = [e.clientX, e.clientY];
@@ -353,7 +367,7 @@ export function LingerEditor({
             borderWidth: 1.5 / zoom,
           }}
         />
-        {isSel && (
+        {isSel && !grouped && (
           <div
             role="button"
             aria-label={`${label(r.kind)}: drag to resize`}

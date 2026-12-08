@@ -28,3 +28,6 @@ export function hsvToHex(h: number, s: number, v: number) {
 }
 
 export const HEX = /^#[0-9a-f]{6}$/i;
+
+// Token bars 1-3: green, blue, red, like Roll20.
+export const BAR_COLORS = ["#6fbf73", "#5b9bd5", "#d9534f"];
