@@ -16,6 +16,7 @@ import {
   MessageSquare,
   Users,
   Settings as SettingsIcon,
+  Settings2,
   PanelRightClose,
   PanelRightOpen,
   UserX,
@@ -41,7 +42,7 @@ import { useRollQueue } from "./rolls";
 import usePresence from "@convex-dev/presence/react";
 import { Button, D20Icon } from "./ui";
 import { errorText } from "./errors";
-import { CHARACTER_DRAG, Characters } from "./Characters";
+import { CHARACTER_DRAG, CharacterSheet, Characters } from "./Characters";
 import { BAR_COLORS } from "./color";
 import { TokenDisc, type TokenFrame } from "./TokenFrame";
 import { MarkerBadges, MarkerPicker } from "./Markers";
@@ -2452,7 +2453,7 @@ function Board({
                   "show" in b && b.show && b.max ? (
                     <div
                       key={i}
-                      className="h-[7px] overflow-hidden rounded-full bg-deep/85 shadow-[0_0_0_1px_rgba(0,0,0,0.45)]"
+                      className="relative h-[15px] overflow-hidden rounded-full bg-deep/85 shadow-[0_0_0_1px_rgba(0,0,0,0.45)]"
                     >
                       <div
                         className="h-full rounded-full transition-[width] duration-200"
@@ -2461,6 +2462,9 @@ function Board({
                           background: BAR_COLORS[i],
                         }}
                       />
+                      <span className="absolute inset-0 grid place-items-center text-[11px] leading-none font-semibold text-white tabular-nums [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">
+                        {b.value ?? 0} / {b.max}
+                      </span>
                     </div>
                   ) : null,
                 )}
@@ -2692,6 +2696,7 @@ function Board({
           token={tokens.find((t) => t._id === selectedIds[0])}
           isDm={isDm}
           meId={meId}
+          campaign={campaign}
           onDone={() => setSelected(null)}
         />
       )}
@@ -2964,13 +2969,21 @@ function TokenActions({
   token,
   isDm,
   meId,
+  campaign,
   onDone,
 }: {
   token: Doc<"tokens"> | undefined;
   isDm: boolean;
   meId: Id<"users">;
+  campaign: Campaign;
   onDone: () => void;
 }) {
+  const characters = useQuery(
+    api.characters.list,
+    isDm && token?.characterId ? { campaignId: token.campaignId } : "skip",
+  );
+  const character = characters?.find((c) => c._id === token?.characterId);
+  const [sheet, setSheet] = useState(false);
   const setHidden = useMutation(api.tokens.setHidden);
   const remove = useMutation(api.tokens.remove);
   const resize = useMutation(api.tokens.resize);
@@ -3033,6 +3046,19 @@ function TokenActions({
             )}
             {token.hidden ? "Move to token layer" : "Move to GM layer"}
           </Button>
+        )}
+        {character && (
+          <Button variant="ghost" size="sm" onClick={() => setSheet(true)}>
+            <Settings2 size={16} strokeWidth={1.5} />
+            Character settings
+          </Button>
+        )}
+        {sheet && character && (
+          <CharacterSheet
+            c={character}
+            members={campaign.members}
+            onClose={() => setSheet(false)}
+          />
         )}
         <Button
           variant="ghost"

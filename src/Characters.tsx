@@ -421,7 +421,7 @@ function CharacterEditor({ c, members }: { c: Character; members: Member[] }) {
 }
 
 // The bigger settings window from the "..." button: everything in the row editor, plus token bars.
-function CharacterSheet({
+export function CharacterSheet({
   c,
   members,
   onClose,
