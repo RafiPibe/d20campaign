@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "convex/react";
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Minus, Plus, Trash2 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { errorText } from "./errors";
@@ -38,7 +38,6 @@ const ABILITIES = [
     ["Deception", "Intimidation", "Performance", "Persuasion"],
   ],
 ] as const;
-const SLOT_CAP = [4, 3, 3, 3, 3, 2, 2, 1, 1]; // expended boxes per spell level on the paper sheet
 const MAX_SPELLS = 40;
 
 const int = (v: string | boolean | undefined) => {
@@ -602,13 +601,14 @@ function Spells() {
       </Section>
 
       <Section title="Spell slots">
-        <div className="grid grid-cols-3 gap-x-3 gap-y-2">
-          {SLOT_CAP.map((cap, i) => {
-            const lvl = i + 1;
-            const total = Math.min(cap, int(data[`slot${lvl}`]) ?? 0);
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((lvl) => {
+            const total = Math.max(0, int(data[`slot${lvl}`]) ?? 0);
             const used = Math.min(total, int(data[`slot${lvl}Used`]) ?? 0);
+            const step =
+              "grid size-6 place-items-center rounded-[6px] text-fg2 hover:bg-raised hover:text-fg disabled:opacity-30 disabled:hover:bg-transparent";
             return (
-              <div key={lvl} className="flex items-center gap-1.5">
+              <div key={lvl} className="flex items-center gap-1">
                 <span className="w-3 text-[12px] text-fg3 tabular-nums">
                   {lvl}
                 </span>
@@ -619,28 +619,37 @@ function Spells() {
                   numeric
                   className="h-7 w-8 px-0"
                 />
-                <div className="flex gap-0.5">
-                  {Array.from({ length: total }, (_, j) => (
-                    <button
-                      key={j}
-                      aria-label={`Level ${lvl} slot ${j + 1}: ${j < used ? "expended" : "ready"}`}
-                      onClick={() =>
-                        set(`slot${lvl}Used`, String(j < used ? j : j + 1))
-                      }
-                      className="grid size-4 place-items-center"
-                    >
-                      <span
-                        className={`size-2.5 rotate-45 border ${j < used ? "border-fg bg-fg" : "border-fg3"}`}
-                      />
-                    </button>
-                  ))}
-                </div>
+                <button
+                  aria-label={`Spend a level ${lvl} slot`}
+                  disabled={used >= total}
+                  onClick={() => set(`slot${lvl}Used`, String(used + 1))}
+                  className={step}
+                >
+                  <Minus size={14} strokeWidth={1.75} />
+                </button>
+                <span
+                  className="w-8 text-center text-[12px] tabular-nums"
+                  aria-label={`Level ${lvl}: ${total - used} of ${total} left`}
+                >
+                  {total - used}
+                  <span className="text-fg3">/{total}</span>
+                </span>
+                <button
+                  aria-label={`Get back a level ${lvl} slot`}
+                  disabled={used <= 0}
+                  onClick={() =>
+                    set(`slot${lvl}Used`, used > 1 ? String(used - 1) : "")
+                  }
+                  className={step}
+                >
+                  <Plus size={14} strokeWidth={1.75} />
+                </button>
               </div>
             );
           })}
         </div>
         <p className="text-[11px] text-fg3">
-          Filled diamonds are expended slots
+          Type the total, then − spends a slot and + gets one back
         </p>
       </Section>
 
