@@ -5,6 +5,9 @@ import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { errorText } from "./errors";
 import { D20Icon } from "./ui";
+import { findByName } from "./open5e";
+import { armorFields, useItems, useMagicItems, weaponRow } from "./catalog";
+import { MAX_SPELLS, toSheetFields, useSpells } from "./spells";
 import {
   ABILITIES,
   int,
@@ -22,10 +25,9 @@ type Member = { userId: Id<"users">; name: string; role: "dm" | "player" };
 const Ctx = createContext<{
   data: Data;
   set: (k: string, v: string | boolean) => void;
+  setMany: (values: Data) => void;
   roll: (expr: string, label: string) => void;
 }>(null!);
-
-const MAX_SPELLS = 40;
 
 const input =
   "h-8 min-w-0 rounded-[8px] border border-line bg-raised px-2 text-[13px] text-fg outline-none placeholder:text-fg3 focus:border-accent";
@@ -132,7 +134,13 @@ export function Sheet({
             data,
             set: (key, value) => {
               setError(null);
-              void save({ campaignId, userId, key, value }).catch(fail);
+              void save({ campaignId, userId, values: { [key]: value } }).catch(
+                fail,
+              );
+            },
+            setMany: (values) => {
+              setError(null);
+              void save({ campaignId, userId, values }).catch(fail);
             },
             roll: (expr, label) => {
               setError(null);
@@ -558,14 +566,14 @@ const SPELL_FIELDS = [
   "V",
   "S",
   "M",
+  "Atk",
   "Notes",
 ];
 
 function SpellBook() {
-  const { data, set } = useContext(Ctx);
+  const { data, setMany } = useContext(Ctx);
   const [editing, setEditing] = useState<number | null>(null);
   const [closed, setClosed] = useState<Set<number>>(new Set());
-  const [adding, setAdding] = useState(false);
   // A spell exists once any of its fields is filled.
   const used = new Set<number>();
   for (const k of Object.keys(data)) {
@@ -581,13 +589,6 @@ function SpellBook() {
   const free = Array.from({ length: MAX_SPELLS }, (_, i) => i).find(
     (i) => !used.has(i),
   );
-  const add = (lvl: number) => {
-    if (free === undefined) return;
-    set(`sp${free}Level`, lvl ? String(lvl) : "C");
-    setClosed((c) => new Set([...c].filter((x) => x !== lvl)));
-    setEditing(free);
-    setAdding(false);
-  };
   return (
     <section className="flex flex-col gap-2 rounded-[12px] border border-line p-3">
       <div className="flex items-center justify-between">
@@ -596,40 +597,32 @@ function SpellBook() {
         </h3>
         <button
           disabled={free === undefined}
-          onClick={() => setAdding(!adding)}
-          aria-expanded={adding}
+          // A blank card: picking a spell from the list fills it, level included.
+          onClick={() => free !== undefined && setEditing(free)}
           className="flex h-7 items-center gap-1 rounded-[6px] px-2 text-[12px] text-fg2 hover:bg-raised hover:text-fg disabled:opacity-40"
         >
           <Plus size={14} strokeWidth={1.75} />
           Add spell
         </button>
       </div>
-      {adding && (
-        <div
-          className="flex flex-wrap items-center gap-1"
-          role="group"
-          aria-label="New spell's level"
-        >
-          <span className="mr-1 text-[11px] text-fg3">Level</span>
-          {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((l) => (
-            <button
-              key={l}
-              onClick={() => add(l)}
-              aria-label={l ? `Level ${l}` : "Cantrip"}
-              className="grid h-7 min-w-7 place-items-center rounded-[6px] border border-line px-1.5 text-[12px] tabular-nums hover:bg-raised"
-            >
-              {l || "C"}
-            </button>
-          ))}
-        </div>
+      {editing !== null && !used.has(editing) && (
+        // New and still empty: nothing is saved until a field is filled.
+        <SpellEditor
+          i={editing}
+          isNew
+          onDone={() => setEditing(null)}
+          onDelete={() => setEditing(null)}
+        />
       )}
-      {!order.length && !adding && (
+      {!order.length && editing === null && (
         <p className="text-[12px] text-fg3">No spells yet</p>
       )}
       {order.map((lvl) => {
         const key = lvl ?? -1;
-        const open = !closed.has(key);
         const list = folders.get(lvl)!;
+        // The card being edited stays visible when its level files it into a folded folder.
+        const open =
+          !closed.has(key) || (editing !== null && list.includes(editing));
         return (
           <div key={key} className="flex flex-col gap-1.5">
             <button
@@ -664,9 +657,11 @@ function SpellBook() {
                     i={i}
                     onDone={() => setEditing(null)}
                     onDelete={() => {
-                      for (const f of SPELL_FIELDS)
-                        if (data[`sp${i}${f}`] !== undefined)
-                          set(`sp${i}${f}`, "");
+                      setMany(
+                        Object.fromEntries(
+                          SPELL_FIELDS.map((f) => [`sp${i}${f}`, ""]),
+                        ),
+                      );
                       setEditing(null);
                     }}
                   />
@@ -682,7 +677,7 @@ function SpellBook() {
 }
 
 function SpellCard({ i, onEdit }: { i: number; onEdit: () => void }) {
-  const { data, roll } = useContext(Ctx);
+  const { data, roll, spellAttack } = useSheet();
   const [more, setMore] = useState(false);
   const f = (k: string) => {
     const v = data[`sp${i}${k}`];
@@ -706,6 +701,15 @@ function SpellCard({ i, onEdit }: { i: number; onEdit: () => void }) {
           </h4>
           {meta && <p className="text-[11px] text-fg2">{meta}</p>}
         </div>
+        {data[`sp${i}Atk`] === true && (
+          <button
+            onClick={() => roll(`1d20${signed(spellAttack)}`, `${name} attack`)}
+            title="Roll the spell attack"
+            className="rounded-[6px] px-1.5 py-0.5 text-[12px] whitespace-nowrap text-fg2 tabular-nums hover:bg-raised hover:text-fg"
+          >
+            {signed(spellAttack)} to hit
+          </button>
+        )}
         {dice && (
           <button
             onClick={() => roll(dice.replace(/\s/g, ""), name)}
@@ -763,12 +767,200 @@ function SpellCard({ i, onEdit }: { i: number; onEdit: () => void }) {
   );
 }
 
+// Spell name with suggestions from the 2024 free rules: picking one fills the whole card.
+// Typing a name that isn't on the list just saves it, like any other field.
+// A sheet text field that suggests names from a list (spells, weapons, armor, magic items)
+// and fills the related fields when one is picked.
+function Autocomplete<T extends { key: string; name: string }>({
+  k,
+  label,
+  placeholder,
+  className = "",
+  autoFocus,
+  options,
+  hint,
+  onPick,
+}: {
+  k: string;
+  label: string;
+  placeholder?: string;
+  className?: string;
+  autoFocus?: boolean;
+  options: T[] | undefined;
+  hint?: (t: T) => string | null | undefined;
+  onPick: (t: T) => void;
+}) {
+  const { data, set } = useContext(Ctx);
+  const stored = typeof data[k] === "string" ? data[k] : "";
+  const [text, setText] = useState(stored);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const hits =
+    open && options && text.trim().length >= 2
+      ? findByName(options, text, 6)
+      : [];
+  const shown = hits.filter(
+    (h) => h.name.toLowerCase() !== text.trim().toLowerCase(),
+  );
+  const pick = (t: T) => {
+    setText(t.name);
+    setOpen(false);
+    onPick(t);
+  };
+  return (
+    <div className={`relative min-w-0 ${className}`}>
+      <input
+        value={text}
+        autoFocus={autoFocus}
+        aria-label={label}
+        placeholder={placeholder ?? label}
+        role="combobox"
+        aria-expanded={shown.length > 0}
+        aria-controls={`${k}-list`}
+        aria-activedescendant={
+          shown.length ? `${k}-${active % shown.length}` : undefined
+        }
+        autoComplete="off"
+        onChange={(e) => {
+          setText(e.target.value);
+          setOpen(true);
+          setActive(0);
+        }}
+        onBlur={() => {
+          setOpen(false);
+          if (text !== stored) set(k, text);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setOpen(false);
+          else if (
+            shown.length &&
+            (e.key === "ArrowDown" || e.key === "ArrowUp")
+          ) {
+            e.preventDefault();
+            setActive(
+              (a) => a + (e.key === "ArrowDown" ? 1 : shown.length - 1),
+            );
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            if (shown.length) pick(shown[active % shown.length]);
+            else e.currentTarget.blur();
+          }
+        }}
+        className={`${input} w-full`}
+      />
+      {shown.length > 0 && (
+        <ul
+          id={`${k}-list`}
+          role="listbox"
+          className="absolute top-full right-0 left-0 z-10 mt-1 min-w-48 overflow-hidden rounded-[10px] border border-line bg-card p-1 shadow-[0_8px_24px_rgba(0,0,0,0.4)]"
+        >
+          {shown.map((t, j) => (
+            <li
+              key={t.key}
+              id={`${k}-${j}`}
+              role="option"
+              aria-selected={j === active % shown.length}
+              // mousedown, not click, so the input doesn't blur first
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(t);
+              }}
+              className={`flex h-8 cursor-pointer items-center gap-2 rounded-[6px] px-2 text-[13px] ${j === active % shown.length ? "bg-raised text-fg" : "text-fg2"}`}
+            >
+              <span className="truncate">{t.name}</span>
+              <span className="ml-auto shrink-0 text-[11px] text-fg3">
+                {hint?.(t)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// The wrappers key the field by the stored value, so someone else's edit replaces it.
+function SpellName({ i, autoFocus }: { i: number; autoFocus?: boolean }) {
+  const { data, setMany } = useContext(Ctx);
+  const { spells } = useSpells();
+  return (
+    <Autocomplete
+      key={String(data[`sp${i}Name`] ?? "")}
+      k={`sp${i}Name`}
+      label="Spell name"
+      placeholder="Name: type to search spells"
+      className="flex-1"
+      autoFocus={autoFocus}
+      options={spells}
+      hint={(s) => (s.level ? `Level ${s.level}` : "Cantrip")}
+      onPick={(s) => setMany(toSheetFields(s, i))}
+    />
+  );
+}
+
+function WeaponName({ i }: { i: number }) {
+  const { data, setMany } = useContext(Ctx);
+  const items = useItems();
+  return (
+    <Autocomplete
+      key={String(data[`atk${i}Name`] ?? "")}
+      k={`atk${i}Name`}
+      label="Name"
+      className="flex-1"
+      options={items?.filter((t) => t.weapon)}
+      hint={(t) => t.weapon?.damage_dice}
+      onPick={(t) =>
+        t.weapon && setMany(weaponRow({ ...t, weapon: t.weapon }, data, i))
+      }
+    />
+  );
+}
+
+function ArmorName() {
+  const { data, setMany } = useContext(Ctx);
+  const items = useItems();
+  return (
+    <Autocomplete
+      key={String(data.armorWorn ?? "")}
+      k="armorWorn"
+      label="Armor worn"
+      options={items?.filter((t) => t.armor && t.name !== "Shield")}
+      hint={(t) =>
+        t.armor &&
+        `AC ${t.armor.ac_base}${t.armor.ac_add_dexmod ? " + Dex" : ""}`
+      }
+      onPick={(t) =>
+        t.armor && setMany(armorFields({ ...t, armor: t.armor }, data))
+      }
+    />
+  );
+}
+
+function MagicName({ i }: { i: number }) {
+  const { data, set } = useContext(Ctx);
+  const magic = useMagicItems();
+  return (
+    <Autocomplete
+      key={String(data[`magic${i}`] ?? "")}
+      k={`magic${i}`}
+      label={`Magic item ${i + 1}`}
+      placeholder="Magic item"
+      className="flex-1"
+      options={magic}
+      hint={(t) => t.rarity?.name}
+      onPick={(t) => set(`magic${i}`, t.name)}
+    />
+  );
+}
+
 function SpellEditor({
   i,
+  isNew,
   onDone,
   onDelete,
 }: {
   i: number;
+  isNew?: boolean; // blank card from Add spell: focus the name, Cancel instead of Delete
   onDone: () => void;
   onDelete: () => void;
 }) {
@@ -792,12 +984,7 @@ function SpellEditor({
             </option>
           ))}
         </select>
-        <Text
-          k={`sp${i}Name`}
-          label="Spell name"
-          placeholder="Name"
-          className="flex-1"
-        />
+        <SpellName i={i} autoFocus={isNew} />
       </div>
       <div className="grid grid-cols-2 gap-1.5">
         <Text
@@ -819,6 +1006,7 @@ function SpellEditor({
             ["V", "Verbal"],
             ["S", "Somatic"],
             ["M", "Material"],
+            ["Atk", "Attack roll"],
           ] as const
         ).map(([c, full]) => {
           const on = data[`sp${i}${c}`] === true;
@@ -842,13 +1030,22 @@ function SpellEditor({
         rows={5}
       />
       <div className="flex justify-between">
-        <button
-          onClick={() => confirm("Delete this spell?") && onDelete()}
-          className="flex h-7 items-center gap-1.5 rounded-[6px] px-2 text-[12px] text-neg hover:bg-neg/10"
-        >
-          <Trash2 size={13} strokeWidth={1.5} />
-          Delete
-        </button>
+        {isNew ? (
+          <button
+            onClick={onDelete}
+            className="h-7 rounded-[6px] px-2 text-[12px] text-fg2 hover:bg-raised hover:text-fg"
+          >
+            Cancel
+          </button>
+        ) : (
+          <button
+            onClick={() => confirm("Delete this spell?") && onDelete()}
+            className="flex h-7 items-center gap-1.5 rounded-[6px] px-2 text-[12px] text-neg hover:bg-neg/10"
+          >
+            <Trash2 size={13} strokeWidth={1.5} />
+            Delete
+          </button>
+        )}
         <button
           onClick={onDone}
           className="h-7 rounded-[6px] bg-raised px-3 text-[12px] font-medium text-fg hover:bg-raised/70"
@@ -871,7 +1068,7 @@ function Attack({ i }: { i: number }) {
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-1.5">
-        <Text k={`atk${i}Name`} label="Name" className="flex-1" />
+        <WeaponName i={i} />
         <Text
           k={`atk${i}Bonus`}
           label="Attack bonus or DC"
@@ -1024,7 +1221,7 @@ function Gear() {
   return (
     <>
       <Section title="Equipment">
-        <Text k="armorWorn" label="Armor worn" />
+        <ArmorName />
         <Text k="weapons" label="Weapons" area rows={3} />
         <Text
           k="consumables"
@@ -1038,12 +1235,7 @@ function Gear() {
         {[0, 1, 2, 3, 4].map((i) => (
           <div key={i} className="flex items-center gap-2">
             <Check k={`magic${i}Attuned`} label="" />
-            <Text
-              k={`magic${i}`}
-              label={`Magic item ${i + 1}`}
-              placeholder="Magic item"
-              className="flex-1"
-            />
+            <MagicName i={i} />
           </div>
         ))}
         <p className="text-[11px] text-fg3">Tick the items you're attuned to</p>

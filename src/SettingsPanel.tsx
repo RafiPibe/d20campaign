@@ -390,6 +390,36 @@ export function SettingsPanel({
             </a>
             , licensed CC BY 3.0
           </p>
+          <p className="p-2 text-[13px] text-fg2">
+            Spells come from the System Reference Document 5.2 (SRD 5.2) by
+            Wizards of the Coast LLC, available at{" "}
+            <a
+              href="https://www.dndbeyond.com/srd"
+              target="_blank"
+              rel="noreferrer"
+              className="text-fg underline underline-offset-2 hover:text-accent"
+            >
+              dndbeyond.com/srd
+            </a>
+            , licensed{" "}
+            <a
+              href="https://creativecommons.org/licenses/by/4.0/legalcode"
+              target="_blank"
+              rel="noreferrer"
+              className="text-fg underline underline-offset-2 hover:text-accent"
+            >
+              CC BY 4.0
+            </a>
+            . Spell data is served by{" "}
+            <a
+              href="https://open5e.com"
+              target="_blank"
+              rel="noreferrer"
+              className="text-fg underline underline-offset-2 hover:text-accent"
+            >
+              Open5e
+            </a>
+          </p>
         </Section>
 
         <p className="px-1 pt-2 text-[12px] text-fg3">

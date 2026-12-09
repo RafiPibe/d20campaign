@@ -33,18 +33,20 @@ export const get = query({
   },
 });
 
-// One field at a time, so the DM and the player can edit different fields at once.
+// Only the fields given, so the DM and the player can edit different fields at once.
+// Several go together when a spell from the list fills a whole card.
 export const set = mutation({
   args: {
     campaignId: v.id("campaigns"),
     userId: v.optional(v.id("users")),
-    key: v.string(),
-    value: v.union(v.string(), v.boolean()),
+    values: v.record(v.string(), v.union(v.string(), v.boolean())),
   },
-  handler: async (ctx, { campaignId, userId, key, value }) => {
-    if (!/^[a-zA-Z][a-zA-Z0-9]{0,40}$/.test(key))
-      throw new ConvexError("Bad field");
-    if (typeof value === "string") value = value.slice(0, MAX_TEXT);
+  handler: async (ctx, { campaignId, userId, values }) => {
+    const entries = Object.entries(values);
+    if (entries.length > 40) throw new ConvexError("Too many fields at once");
+    for (const [key] of entries)
+      if (!/^[a-zA-Z][a-zA-Z0-9]{0,40}$/.test(key))
+        throw new ConvexError("Bad field");
     const { target, sheet } = await access(ctx, campaignId, userId);
     const owner = await ctx.db
       .query("members")
@@ -53,10 +55,14 @@ export const set = mutation({
       )
       .unique();
     if (!owner) throw new ConvexError("That player isn't in this campaign");
-    // Empty fields are dropped to keep the document small.
-    const { [key]: _old, ...rest } = sheet?.data ?? {};
-    const data =
-      value === "" || value === false ? rest : { ...rest, [key]: value };
+    const data = { ...sheet?.data };
+    for (const [key, value] of entries) {
+      // Empty fields are dropped to keep the document small.
+      if (value === "" || value === false) delete data[key];
+      else
+        data[key] =
+          typeof value === "string" ? value.slice(0, MAX_TEXT) : value;
+    }
     if (Object.keys(data).length > MAX_FIELDS)
       throw new ConvexError("This sheet is full");
     if (sheet) await ctx.db.patch("sheets", sheet._id, { data });

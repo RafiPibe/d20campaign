@@ -135,6 +135,7 @@ npx convex deploy -y
 ## Credits
 
 - Status marker icons come from [game-icons.net](https://game-icons.net), licensed under [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). The full credit list is in Settings → Credits.
+- Spells come from the System Reference Document 5.2 ("SRD 5.2") by Wizards of the Coast LLC, available at [dndbeyond.com/srd](https://www.dndbeyond.com/srd) and licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode). The spell data is served by [Open5e](https://open5e.com).
 - The map and portraits in the screenshots were drawn for this README.
 
 Licensed under the Apache License 2.0 (see `LICENSE.txt`).

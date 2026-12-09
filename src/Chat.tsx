@@ -215,8 +215,13 @@ export function Chat({
           <p className="mt-2 text-[12px] text-neg">{error}</p>
         ) : (
           <p className="mt-2 text-[12px] leading-4 text-fg3">
-            <Kbd>/r</Kbd> roll <Kbd>/gr</Kbd> GM roll <Kbd>/sr</Kbd> secret{" "}
-            <Kbd>/w name</Kbd> whisper
+            <Kbd>/r</Kbd> roll{" "}
+            {campaign?.me.role === "dm" && (
+              <>
+                <Kbd>/gr</Kbd> GM roll{" "}
+              </>
+            )}
+            <Kbd>/sr</Kbd> secret <Kbd>/w name</Kbd> whisper
           </p>
         )}
       </div>
