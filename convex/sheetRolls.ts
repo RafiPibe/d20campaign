@@ -35,7 +35,11 @@ export function sheetMath(data: Data) {
   const mod = (a: string) => Math.floor(((int(data[a]) ?? 10) - 10) / 2);
   const level = Math.max(1, int(data.level) ?? 1);
   const prof = int(data.prof) ?? 2 + Math.floor((level - 1) / 4);
-  return { mod, prof };
+  // Spell attack: proficiency + the spellcasting ability's modifier (none picked: proficiency alone).
+  const ability =
+    typeof data.spellAbility === "string" ? data.spellAbility : "";
+  const spellAttack = prof + (ability ? mod(ability) : 0);
+  return { mod, prof, spellAttack };
 }
 
 const norm = (s: string) =>
@@ -58,7 +62,7 @@ type Entry = {
 
 // Everything on a sheet that "/r <name>" can roll: weapons and spells first, then the d20 rolls.
 function rollEntries(data: Data): Entry[] {
-  const { mod, prof } = sheetMath(data);
+  const { mod, prof, spellAttack } = sheetMath(data);
   const d20 = (bonus: number, label: string) => ({
     hint: signed(bonus),
     plan: () => [{ expr: `1d20${signed(bonus)}`, label }],
@@ -90,10 +94,25 @@ function rollEntries(data: Data): Entry[] {
     // The card's dice; older sheets only had dice in the notes.
     const dice =
       diceIn(text(data[`sp${i}Dice`])) ?? diceIn(text(data[`sp${i}Notes`]));
+    // Attack spells (Eldritch Blast) roll 1d20 + spell attack bonus first; damage waits, as with weapons.
+    const plan: Planned[] = [];
+    if (data[`sp${i}Atk`] === true)
+      plan.push({
+        expr: `1d20${signed(spellAttack)}`,
+        label: `${name} attack`,
+      });
+    if (dice)
+      plan.push({
+        expr: dice,
+        label: plan.length ? `${name} damage` : name,
+        later: plan.length > 0,
+      });
     entries.push({
       name,
-      hint: dice ? `spell · ${dice}` : "spell",
-      plan: () => (dice ? [{ expr: dice, label: name }] : []),
+      hint: ["spell", ...plan.map((p) => p.expr.replace(/^1d20/, ""))].join(
+        " · ",
+      ),
+      plan: () => plan,
     });
   }
   entries.push({

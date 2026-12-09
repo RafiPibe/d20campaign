@@ -34,11 +34,15 @@ import {
   WandSparkles,
   ListOrdered,
   ScrollText,
+  BookOpen,
+  Package,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import { Chat } from "./Chat";
 import { Sheet } from "./Sheet";
+import { SpellSearch } from "./SpellSearch";
+import { Catalog } from "./CatalogPanel";
 import { DiceRoller } from "./DiceRoller";
 import { DiceTray } from "./Dice";
 import { useRollQueue } from "./rolls";
@@ -170,7 +174,15 @@ export function Table({
   const online =
     presence && new Set(presence.filter((p) => p.online).map((p) => p.userId));
   const [panel, setPanel] = useState<
-    "dice" | "measure" | "draw" | "text" | "fx" | "fog" | null
+    | "dice"
+    | "spells"
+    | "catalog"
+    | "measure"
+    | "draw"
+    | "text"
+    | "fx"
+    | "fog"
+    | null
   >(null);
   // Token picked in the turn order: the board rings it (and brings it into view).
   const [find, setFind] = useState<{ id: Id<"tokens">; at: number } | null>(
@@ -424,6 +436,20 @@ export function Table({
         >
           <D20Icon />
         </RailButton>
+        <RailButton
+          label="Spells: search the free 2024 rules"
+          active={panel === "spells"}
+          onClick={() => setPanel(panel === "spells" ? null : "spells")}
+        >
+          <BookOpen size={18} strokeWidth={1.5} />
+        </RailButton>
+        <RailButton
+          label="Catalog: weapons, armor, gear and magic items"
+          active={panel === "catalog"}
+          onClick={() => setPanel(panel === "catalog" ? null : "catalog")}
+        >
+          <Package size={18} strokeWidth={1.5} />
+        </RailButton>
         {isDm && (
           <RailButton
             label="Turn order: show or hide it for everyone"
@@ -581,6 +607,14 @@ export function Table({
           <Popover onClose={() => setPanel(null)}>
             <DiceRoller campaignId={campaignId} isDm={isDm} />
           </Popover>
+        )}
+        {panel === "spells" && (
+          <Popover onClose={() => setPanel(null)} className="w-80">
+            <SpellSearch campaignId={campaignId} />
+          </Popover>
+        )}
+        {panel === "catalog" && (
+          <Catalog campaignId={campaignId} onClose={() => setPanel(null)} />
         )}
         <TurnOrder
           campaignId={campaignId}
