@@ -1,10 +1,17 @@
 import { useMutation, useQuery } from "convex/react";
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { Minus, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Minus, Pencil, Plus, Trash2 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { errorText } from "./errors";
 import { D20Icon } from "./ui";
+import {
+  ABILITIES,
+  int,
+  sheetMath,
+  signed,
+  skillKey,
+} from "../convex/sheetRolls";
 
 // A 5e (2024) character sheet: one per player, seen only by that player and the DM.
 // Fields are stored as a flat map; scores, modifiers, saves, skills and spell DC are computed.
@@ -18,44 +25,14 @@ const Ctx = createContext<{
   roll: (expr: string, label: string) => void;
 }>(null!);
 
-const ABILITIES = [
-  ["str", "Strength", ["Athletics"]],
-  ["dex", "Dexterity", ["Acrobatics", "Sleight of Hand", "Stealth"]],
-  ["con", "Constitution", []],
-  [
-    "int",
-    "Intelligence",
-    ["Arcana", "History", "Investigation", "Nature", "Religion"],
-  ],
-  [
-    "wis",
-    "Wisdom",
-    ["Animal Handling", "Insight", "Medicine", "Perception", "Survival"],
-  ],
-  [
-    "cha",
-    "Charisma",
-    ["Deception", "Intimidation", "Performance", "Persuasion"],
-  ],
-] as const;
 const MAX_SPELLS = 40;
-
-const int = (v: string | boolean | undefined) => {
-  const x = parseInt(typeof v === "string" ? v : "", 10);
-  return Number.isFinite(x) ? x : undefined;
-};
-const signed = (x: number) => (x >= 0 ? `+${x}` : `${x}`);
-const skillKey = (s: string) => "sk" + s.replace(/\s/g, "");
 
 const input =
   "h-8 min-w-0 rounded-[8px] border border-line bg-raised px-2 text-[13px] text-fg outline-none placeholder:text-fg3 focus:border-accent";
 
 function useSheet() {
   const { data, ...rest } = useContext(Ctx);
-  const mod = (a: string) => Math.floor(((int(data[a]) ?? 10) - 10) / 2);
-  const level = Math.max(1, int(data.level) ?? 1);
-  const prof = int(data.prof) ?? 2 + Math.floor((level - 1) / 4);
-  return { data, mod, prof, ...rest };
+  return { data, ...sheetMath(data), ...rest };
 }
 
 export function Sheet({
@@ -77,6 +54,7 @@ export function Sheet({
   );
   const save = useMutation(api.sheets.set);
   const remove = useMutation(api.sheets.remove);
+  const names = useQuery(api.sheets.names, isDm ? { campaignId } : "skip");
   const send = useMutation(api.messages.send);
   const [error, setError] = useState<string | null>(null);
   const fail = (e: unknown) => setError(errorText(e));
@@ -101,6 +79,7 @@ export function Sheet({
               {players.map((p) => (
                 <option key={p.userId} value={p.userId}>
                   {p.name}
+                  {names?.[p.userId] ? ` - ${names[p.userId]}` : ""}
                 </option>
               ))}
             </select>
@@ -257,33 +236,46 @@ function Labeled({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-// Proficiency mark: empty, proficient, or (skills only) expertise. Click cycles.
+// Proficiency dots, like the paper sheet: the first is proficient, the second (skills only)
+// expertise. Stored as "" / "1" / "2".
 function ProfMark({ k, max, label }: { k: string; max: 1 | 2; label: string }) {
   const { data, set } = useContext(Ctx);
   const level = int(data[k]) ?? 0;
-  const names = ["Not proficient", "Proficient", "Expertise"];
+  const dots = max === 2 ? ["proficient", "expertise"] : ["proficient"];
   return (
-    <button
-      aria-label={`${label}: ${names[level]}`}
-      title={`${names[level]}. Click to change`}
-      onClick={() => set(k, level >= max ? "" : String(level + 1))}
-      className="grid size-5 shrink-0 place-items-center rounded-full hover:bg-raised"
-    >
-      <span
-        className={`size-2.5 rounded-full border ${level ? "border-fg bg-fg" : "border-fg3"} ${level === 2 ? "ring-2 ring-fg/35 ring-offset-1 ring-offset-card" : ""}`}
-      />
-    </button>
+    <span className="flex">
+      {dots.map((name, i) => {
+        const on = level > i;
+        return (
+          <button
+            key={name}
+            aria-pressed={on}
+            aria-label={`${label}: ${name}`}
+            title={on ? `Remove ${name}` : `Mark ${name}`}
+            // Clearing the first dot clears both; ticking the second ticks both.
+            onClick={() => set(k, on ? (i ? "1" : "") : String(i + 1))}
+            className="grid size-4 place-items-center rounded-full hover:bg-raised"
+          >
+            <span
+              className={`size-2.5 rounded-full border ${on ? "border-fg bg-fg" : "border-fg3"}`}
+            />
+          </button>
+        );
+      })}
+    </span>
   );
 }
 
 // A computed bonus that rolls 1d20 plus it in chat.
 function RollRow({
   label,
+  text = label,
   bonus,
   mark,
   strong,
 }: {
-  label: string;
+  label: string; // what the roll is called in chat
+  text?: string; // shorter text shown in the row
   bonus: number;
   mark?: ReactNode;
   strong?: boolean;
@@ -291,7 +283,8 @@ function RollRow({
   const { roll } = useContext(Ctx);
   return (
     <div className="flex items-center gap-1">
-      {mark}
+      {/* Fixed slot so rows with one, two or no dots line up. */}
+      <span className="flex w-8 shrink-0">{mark}</span>
       <button
         onClick={() => roll(`1d20${signed(bonus)}`, label)}
         title={`Roll ${label}`}
@@ -301,7 +294,7 @@ function RollRow({
           {signed(bonus)}
         </span>
         <span className={`truncate ${strong ? "text-fg" : "text-fg2"}`}>
-          {label}
+          {text}
         </span>
       </button>
     </div>
@@ -360,8 +353,8 @@ function Main() {
         </div>
         <div className="flex gap-4">
           <Check k="shield" label="Shield" />
-          <Check k="inspiration" label="Heroic inspiration" />
         </div>
+        <Inspiration />
       </Section>
 
       <Section title="Hit points">
@@ -438,9 +431,15 @@ function Main() {
                 className="w-11"
               />
             </div>
-            <RollRow label={`${name} check`} bonus={mod(a)} strong />
             <RollRow
-              label="Saving throw"
+              label={`${name} check`}
+              text="Check"
+              bonus={mod(a)}
+              strong
+            />
+            <RollRow
+              label={`${name} save`}
+              text="Save"
               bonus={mod(a) + (int(data[`${a}Save`]) ? prof : 0)}
               mark={
                 <ProfMark
@@ -502,6 +501,365 @@ function Main() {
   );
 }
 
+// Heroic inspiration as a count. Sheets saved before this stored a tick: that counts as 1.
+function Inspiration() {
+  const { data, set } = useContext(Ctx);
+  const n = data.inspiration === true ? 1 : (int(data.inspiration) ?? 0);
+  const step =
+    "grid size-6 place-items-center rounded-[6px] text-fg2 hover:bg-raised hover:text-fg disabled:opacity-30 disabled:hover:bg-transparent";
+  return (
+    <div className="flex items-center gap-1 text-[12px] text-fg2">
+      <span className="flex-1">Heroic inspiration</span>
+      <button
+        aria-label="Use heroic inspiration"
+        disabled={n <= 0}
+        onClick={() => set("inspiration", n > 1 ? String(n - 1) : "")}
+        className={step}
+      >
+        <Minus size={14} strokeWidth={1.75} />
+      </button>
+      <span
+        className="w-6 text-center text-fg tabular-nums"
+        aria-label={`Heroic inspiration: ${n}`}
+      >
+        {n}
+      </span>
+      <button
+        aria-label="Gain heroic inspiration"
+        disabled={n >= 99}
+        onClick={() => set("inspiration", String(n + 1))}
+        className={step}
+      >
+        <Plus size={14} strokeWidth={1.75} />
+      </button>
+    </div>
+  );
+}
+
+// Spells sit in folders by level (cantrips first), each as a card: tag, name, dice to roll,
+// C R V S M, then time · range · duration and the description. The pencil edits a card.
+// Stored as sp{i}Level / Name / Tag / Time / Range / Dur / Dice / C R V S M / Notes (the text).
+const spellLevel = (v: string | boolean | undefined) => {
+  const t = typeof v === "string" ? v.trim().toLowerCase() : "";
+  if (t === "c" || t.startsWith("cantrip")) return 0;
+  const n = int(t);
+  return n !== undefined && n >= 0 && n <= 9 ? n : undefined;
+};
+const SPELL_FIELDS = [
+  "Level",
+  "Name",
+  "Tag",
+  "Time",
+  "Range",
+  "Dur",
+  "Dice",
+  "C",
+  "R",
+  "V",
+  "S",
+  "M",
+  "Notes",
+];
+
+function SpellBook() {
+  const { data, set } = useContext(Ctx);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [closed, setClosed] = useState<Set<number>>(new Set());
+  const [adding, setAdding] = useState(false);
+  // A spell exists once any of its fields is filled.
+  const used = new Set<number>();
+  for (const k of Object.keys(data)) {
+    const m = /^sp(\d+)[A-Z]/.exec(k);
+    if (m) used.add(Number(m[1]));
+  }
+  const folders = new Map<number | undefined, number[]>();
+  for (const i of [...used].sort((a, b) => a - b)) {
+    const lvl = spellLevel(data[`sp${i}Level`]);
+    folders.set(lvl, [...(folders.get(lvl) ?? []), i]);
+  }
+  const order = [...folders.keys()].sort((a, b) => (a ?? 99) - (b ?? 99));
+  const free = Array.from({ length: MAX_SPELLS }, (_, i) => i).find(
+    (i) => !used.has(i),
+  );
+  const add = (lvl: number) => {
+    if (free === undefined) return;
+    set(`sp${free}Level`, lvl ? String(lvl) : "C");
+    setClosed((c) => new Set([...c].filter((x) => x !== lvl)));
+    setEditing(free);
+    setAdding(false);
+  };
+  return (
+    <section className="flex flex-col gap-2 rounded-[12px] border border-line p-3">
+      <div className="flex items-center justify-between">
+        <h3 className="text-[12px] font-medium text-fg2">
+          Cantrips and prepared spells
+        </h3>
+        <button
+          disabled={free === undefined}
+          onClick={() => setAdding(!adding)}
+          aria-expanded={adding}
+          className="flex h-7 items-center gap-1 rounded-[6px] px-2 text-[12px] text-fg2 hover:bg-raised hover:text-fg disabled:opacity-40"
+        >
+          <Plus size={14} strokeWidth={1.75} />
+          Add spell
+        </button>
+      </div>
+      {adding && (
+        <div
+          className="flex flex-wrap items-center gap-1"
+          role="group"
+          aria-label="New spell's level"
+        >
+          <span className="mr-1 text-[11px] text-fg3">Level</span>
+          {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((l) => (
+            <button
+              key={l}
+              onClick={() => add(l)}
+              aria-label={l ? `Level ${l}` : "Cantrip"}
+              className="grid h-7 min-w-7 place-items-center rounded-[6px] border border-line px-1.5 text-[12px] tabular-nums hover:bg-raised"
+            >
+              {l || "C"}
+            </button>
+          ))}
+        </div>
+      )}
+      {!order.length && !adding && (
+        <p className="text-[12px] text-fg3">No spells yet</p>
+      )}
+      {order.map((lvl) => {
+        const key = lvl ?? -1;
+        const open = !closed.has(key);
+        const list = folders.get(lvl)!;
+        return (
+          <div key={key} className="flex flex-col gap-1.5">
+            <button
+              aria-expanded={open}
+              onClick={() =>
+                setClosed((c) => {
+                  const n = new Set(c);
+                  if (open) n.add(key);
+                  else n.delete(key);
+                  return n;
+                })
+              }
+              className="flex h-7 items-center gap-1.5 rounded-[6px] px-1 text-left text-[12px] font-medium hover:bg-raised"
+            >
+              <ChevronDown
+                size={14}
+                strokeWidth={1.75}
+                className={`text-fg3 transition-transform ${open ? "" : "-rotate-90"}`}
+              />
+              {lvl === 0
+                ? "Cantrips"
+                : lvl === undefined
+                  ? "No level"
+                  : `Level ${lvl}`}
+              <span className="text-fg3 tabular-nums">{list.length}</span>
+            </button>
+            {open &&
+              list.map((i) =>
+                editing === i ? (
+                  <SpellEditor
+                    key={i}
+                    i={i}
+                    onDone={() => setEditing(null)}
+                    onDelete={() => {
+                      for (const f of SPELL_FIELDS)
+                        if (data[`sp${i}${f}`] !== undefined)
+                          set(`sp${i}${f}`, "");
+                      setEditing(null);
+                    }}
+                  />
+                ) : (
+                  <SpellCard key={i} i={i} onEdit={() => setEditing(i)} />
+                ),
+              )}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function SpellCard({ i, onEdit }: { i: number; onEdit: () => void }) {
+  const { data, roll } = useContext(Ctx);
+  const [more, setMore] = useState(false);
+  const f = (k: string) => {
+    const v = data[`sp${i}${k}`];
+    return typeof v === "string" ? v.trim() : "";
+  };
+  const name = f("Name") || "Untitled spell";
+  const dice = /^\d*d\d+(?:\s*[+-]\s*\d+)?$/i.test(f("Dice")) ? f("Dice") : "";
+  const meta = [f("Time"), f("Range"), f("Dur")].filter(Boolean).join(" · ");
+  const text = f("Notes");
+  return (
+    <article className="group flex flex-col gap-1.5 rounded-[10px] border border-line bg-raised/40 p-2.5">
+      <div className="flex items-start gap-2">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          {f("Tag") && (
+            <span className="self-start rounded-[4px] bg-raised px-1.5 py-0.5 text-[10px] text-fg2">
+              {f("Tag")}
+            </span>
+          )}
+          <h4 className="text-[14px] leading-tight font-medium text-fg">
+            {name}
+          </h4>
+          {meta && <p className="text-[11px] text-fg2">{meta}</p>}
+        </div>
+        {dice && (
+          <button
+            onClick={() => roll(dice.replace(/\s/g, ""), name)}
+            title={`Roll ${dice}`}
+            className="rounded-[6px] px-1.5 py-0.5 text-[15px] font-semibold text-accent tabular-nums hover:bg-raised"
+          >
+            {dice}
+          </button>
+        )}
+        <div
+          className="grid grid-cols-2 gap-x-1 text-[10px] leading-[14px]"
+          aria-label="Components"
+        >
+          {(["C", "R", "V", "S", "M"] as const).map((c) => (
+            <span
+              key={c}
+              title={
+                {
+                  C: "Concentration",
+                  R: "Ritual",
+                  V: "Verbal",
+                  S: "Somatic",
+                  M: "Material",
+                }[c]
+              }
+              className={
+                data[`sp${i}${c}`] === true
+                  ? "font-semibold text-fg"
+                  : "text-fg3/50"
+              }
+            >
+              {c}
+            </span>
+          ))}
+        </div>
+        <button
+          aria-label={`Edit ${name}`}
+          onClick={onEdit}
+          className="grid size-6 shrink-0 place-items-center rounded-[6px] text-fg3 opacity-60 group-hover:opacity-100 hover:bg-raised hover:text-fg focus-visible:opacity-100"
+        >
+          <Pencil size={13} strokeWidth={1.5} />
+        </button>
+      </div>
+      {text && (
+        <button
+          onClick={() => setMore(!more)}
+          aria-expanded={more}
+          title={more ? "Show less" : "Show all"}
+          className={`text-left text-[12px] leading-snug whitespace-pre-wrap text-fg2 ${more ? "" : "line-clamp-3"}`}
+        >
+          {text}
+        </button>
+      )}
+    </article>
+  );
+}
+
+function SpellEditor({
+  i,
+  onDone,
+  onDelete,
+}: {
+  i: number;
+  onDone: () => void;
+  onDelete: () => void;
+}) {
+  const { data, set } = useContext(Ctx);
+  const lvl = spellLevel(data[`sp${i}Level`]);
+  return (
+    <div className="flex flex-col gap-1.5 rounded-[10px] border border-line-strong bg-raised/40 p-2.5">
+      <div className="flex gap-1.5">
+        <select
+          aria-label="Spell level"
+          value={lvl ?? ""}
+          onChange={(e) =>
+            set(`sp${i}Level`, e.target.value === "0" ? "C" : e.target.value)
+          }
+          className={`${input} w-24`}
+        >
+          {lvl === undefined && <option value="">No level</option>}
+          {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((l) => (
+            <option key={l} value={l}>
+              {l ? `Level ${l}` : "Cantrip"}
+            </option>
+          ))}
+        </select>
+        <Text
+          k={`sp${i}Name`}
+          label="Spell name"
+          placeholder="Name"
+          className="flex-1"
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-1.5">
+        <Text
+          k={`sp${i}Tag`}
+          label="Source: subclass, pact or feat the spell comes from"
+          placeholder="Source (optional), like War Domain"
+          className="col-span-2"
+        />
+        <Text k={`sp${i}Dice`} label="Dice" placeholder="Dice, like 3d8" />
+        <Text k={`sp${i}Time`} label="Casting time" placeholder="1 Action" />
+        <Text k={`sp${i}Range`} label="Range" placeholder="Self, 30 ft" />
+        <Text k={`sp${i}Dur`} label="Duration" placeholder="1 minute" />
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {(
+          [
+            ["C", "Concentration"],
+            ["R", "Ritual"],
+            ["V", "Verbal"],
+            ["S", "Somatic"],
+            ["M", "Material"],
+          ] as const
+        ).map(([c, full]) => {
+          const on = data[`sp${i}${c}`] === true;
+          return (
+            <button
+              key={c}
+              aria-pressed={on}
+              onClick={() => set(`sp${i}${c}`, !on)}
+              className={`h-7 rounded-[6px] px-2 text-[11px] transition-colors ${on ? "bg-raised text-fg" : "text-fg3 hover:text-fg"}`}
+            >
+              {full}
+            </button>
+          );
+        })}
+      </div>
+      <Text
+        k={`sp${i}Notes`}
+        label="Description"
+        placeholder="What the spell does"
+        area
+        rows={5}
+      />
+      <div className="flex justify-between">
+        <button
+          onClick={() => confirm("Delete this spell?") && onDelete()}
+          className="flex h-7 items-center gap-1.5 rounded-[6px] px-2 text-[12px] text-neg hover:bg-neg/10"
+        >
+          <Trash2 size={13} strokeWidth={1.5} />
+          Delete
+        </button>
+        <button
+          onClick={onDone}
+          className="h-7 rounded-[6px] bg-raised px-3 text-[12px] font-medium text-fg hover:bg-raised/70"
+        >
+          Done
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // One weapon or cantrip: the d20 button rolls the attack, then the damage if it has dice.
 function Attack({ i }: { i: number }) {
   const { data, roll } = useSheet();
@@ -554,7 +912,6 @@ function Spells() {
   const ability =
     typeof data.spellAbility === "string" ? data.spellAbility : "";
   const m = ability ? mod(ability) : undefined;
-  const rows = Math.min(MAX_SPELLS, int(data.spellRows) ?? 8);
   return (
     <>
       <Section title="Spellcasting">
@@ -653,81 +1010,7 @@ function Spells() {
         </p>
       </Section>
 
-      <Section title="Cantrips and prepared spells">
-        {Array.from({ length: rows }, (_, i) => (
-          <div
-            key={i}
-            className="flex flex-col gap-1 border-b border-line pb-2 last:border-0 last:pb-0"
-          >
-            <div className="flex gap-1.5">
-              <Text
-                k={`sp${i}Level`}
-                label="Level"
-                placeholder="Lv"
-                numeric
-                className="w-9 px-0"
-              />
-              <Text
-                k={`sp${i}Name`}
-                label="Spell name"
-                placeholder="Name"
-                className="flex-1"
-              />
-              <Text
-                k={`sp${i}Time`}
-                label="Casting time"
-                placeholder="Time"
-                className="w-16"
-              />
-              <Text
-                k={`sp${i}Range`}
-                label="Range"
-                placeholder="Range"
-                className="w-16"
-              />
-            </div>
-            <div className="flex items-center gap-1.5">
-              {(
-                [
-                  ["C", "Conc", "Concentration"],
-                  ["R", "Rit", "Ritual"],
-                  ["V", "V", "Verbal"],
-                  ["S", "S", "Somatic"],
-                  ["M", "M", "Material"],
-                ] as const
-              ).map(([c, short, full]) => {
-                const k = `sp${i}${c}`;
-                const on = data[k] === true;
-                return (
-                  <button
-                    key={c}
-                    aria-pressed={on}
-                    title={full}
-                    onClick={() => set(k, !on)}
-                    className={`h-6 rounded-[6px] px-1.5 text-[11px] transition-colors ${on ? "bg-raised text-fg" : "text-fg3 hover:text-fg"}`}
-                  >
-                    {short}
-                  </button>
-                );
-              })}
-              <Text
-                k={`sp${i}Notes`}
-                label="Notes"
-                className="h-7 flex-1 text-[12px]"
-              />
-            </div>
-          </div>
-        ))}
-        {rows < MAX_SPELLS && (
-          <button
-            onClick={() => set("spellRows", String(rows + 4))}
-            className="flex h-8 items-center justify-center gap-1.5 rounded-[8px] text-[12px] text-fg2 hover:bg-raised hover:text-fg"
-          >
-            <Plus size={14} strokeWidth={1.75} />
-            More rows
-          </button>
-        )}
-      </Section>
+      <SpellBook />
 
       <Section title="Spell components">
         <Text k="spellFocus" label="Spellcasting focus" />

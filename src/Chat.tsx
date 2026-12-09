@@ -1,10 +1,11 @@
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useRef, useState } from "react";
-import { EyeOff } from "lucide-react";
+import { EyeOff, X } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import { errorText } from "./errors";
 import { suggest } from "./suggest";
+import { rollOptions } from "../convex/sheetRolls";
 import { useSettings } from "./settings";
 
 const QUICK_DICE = [4, 6, 8, 10, 12, 20, 100];
@@ -16,7 +17,13 @@ export function Chat({
   campaignId: Id<"campaigns">;
   hidden: Set<string>;
 }) {
-  const { chatSize } = useSettings();
+  const { chatSize, autoDamage } = useSettings();
+  // A weapon's damage, offered after its attack roll ("/r Flail").
+  const [damage, setDamage] = useState<{
+    cmd: string;
+    expr: string;
+    label: string;
+  } | null>(null);
   // Rolls still tumbling on the map stay out of chat until their dice land.
   const messages = useQuery(api.messages.list, { campaignId })?.filter(
     (m) => !hidden.has(m._id),
@@ -24,7 +31,7 @@ export function Chat({
   const send = useMutation(api.messages.send);
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
-  // Autocomplete: commands after "/", player names after "/w ".
+  // Autocomplete: commands after "/", player names after "/w ", sheet rolls after "/r ".
   const campaign = useQuery(api.campaigns.get, { campaignId });
   const names =
     campaign?.members
@@ -32,9 +39,15 @@ export function Chat({
       .map((m) => m.name) ?? [];
   const [active, setActive] = useState(0);
   const [dismissed, setDismissed] = useState(false);
+  const sheet = useQuery(api.sheets.get, { campaignId });
   const options = dismissed
     ? []
-    : suggest(body, names, campaign?.me.role === "dm");
+    : suggest(
+        body,
+        names,
+        campaign?.me.role === "dm",
+        sheet ? rollOptions(sheet) : [],
+      );
   const pick = (value: string) => {
     setBody(value);
     setActive(0);
@@ -49,7 +62,13 @@ export function Chat({
   const submit = (text: string) => {
     setError(null);
     send({ campaignId, body: text }).then(
-      () => text === body && setBody(""),
+      (r) => {
+        if (text === body) setBody("");
+        const d = r?.damage;
+        if (!d) return;
+        if (autoDamage) submit(`/${d.cmd} ${d.expr} ${d.label}`);
+        else setDamage(d);
+      },
       (e) => setError(errorText(e)),
     );
   };
@@ -82,6 +101,33 @@ export function Chat({
       </div>
 
       <div className="shrink-0 border-t border-line p-3">
+        {damage && (
+          <div className="mb-2 flex items-center gap-1 rounded-[8px] border border-line bg-card p-1">
+            <button
+              autoFocus
+              onClick={() => {
+                submit(`/${damage.cmd} ${damage.expr} ${damage.label}`);
+                setDamage(null);
+              }}
+              className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-[6px] px-2 text-left text-[13px] hover:bg-raised"
+            >
+              <span className="truncate">
+                Roll for damage · {damage.label.replace(/ damage$/, "")}
+              </span>
+              <span className="ml-auto text-[12px] text-fg3 tabular-nums">
+                {damage.expr}
+              </span>
+            </button>
+            <button
+              aria-label="Skip the damage roll"
+              title="Skip"
+              onClick={() => setDamage(null)}
+              className="grid size-7 shrink-0 place-items-center rounded-[6px] text-fg3 hover:bg-raised hover:text-fg"
+            >
+              <X size={14} strokeWidth={1.75} />
+            </button>
+          </div>
+        )}
         <div className="mb-2 flex gap-1">
           {QUICK_DICE.map((d) => (
             <button

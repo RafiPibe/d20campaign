@@ -34,7 +34,15 @@ const SHORTCUTS: [string[], string][] = [
   [["Enter"], "Place text; Shift+Enter for a new line"],
 ];
 
-export function Toggle({ k, label, hint }: { k: Bool; label: string; hint: string }) {
+export function Toggle({
+  k,
+  label,
+  hint,
+}: {
+  k: Bool;
+  label: string;
+  hint: string;
+}) {
   const settings = useSettings();
   return (
     <label className="flex cursor-pointer items-start gap-3 rounded-[10px] p-2 hover:bg-raised">
@@ -303,6 +311,11 @@ export function SettingsPanel({
             k="dice3d"
             label="3D dice"
             hint="Dice tumble on the map before results show in chat"
+          />
+          <Toggle
+            k="autoDamage"
+            label="Auto-roll damage"
+            hint="Rolling a weapon from your sheet rolls its damage right after the attack. Off: chat offers the damage roll"
           />
           <div className="flex flex-col gap-2 p-2">
             <span className="text-[14px]">Dice colour</span>

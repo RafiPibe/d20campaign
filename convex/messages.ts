@@ -2,8 +2,9 @@ import { ConvexError, v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { requireMember } from "./access";
-import { roll } from "./dice";
+import { roll, type Roll } from "./dice";
 import { matchRecipient } from "./whisper";
+import { sheetRolls } from "./sheetRolls";
 
 export const list = query({
   args: { campaignId: v.id("campaigns") },
@@ -100,18 +101,43 @@ export const send = mutation({
       const [, expr, label = ""] =
         rest.match(/^([\dd+\-\s]+?)(?:\s+([^\d+\-\s].*))?$/i) ?? [];
       const result = expr ? roll(expr) : null;
-      if (!result) throw new ConvexError(`Can't roll "${rest}". Try /r 1d20+3`);
+      // Not dice: maybe a weapon or spell on my sheet ("/r Flail").
+      const rolls: { roll: Roll; label: string }[] = [];
+      let damage: { cmd: string; expr: string; label: string } | null = null;
+      if (result) rolls.push({ roll: result, label });
+      else {
+        const sheet = await ctx.db
+          .query("sheets")
+          .withIndex("by_campaignId_and_userId", (q) =>
+            q.eq("campaignId", campaignId).eq("userId", me.userId),
+          )
+          .unique();
+        for (const p of (sheet && sheetRolls(sheet.data, rest)) ?? []) {
+          // A weapon's damage waits: chat offers it after the attack lands.
+          if (p.later) damage = { cmd, expr: p.expr, label: p.label };
+          else {
+            const r = roll(p.expr);
+            if (r) rolls.push({ roll: r, label: p.label });
+          }
+        }
+      }
+      if (!rolls.length)
+        throw new ConvexError(
+          `Can't roll "${rest}". Try /r 1d20+3, or a skill, weapon or spell from your sheet`,
+        );
       const c = cmd.toLowerCase();
-      await ctx.db.insert("messages", {
-        ...base,
-        text: label,
-        roll: result,
-        ...(c === "gr" || c === "gmroll"
-          ? { toDm: true, gmOnly: true }
-          : c === "sr"
-            ? { toDm: false, selfOnly: true }
-            : { toDm: false }),
-      });
+      for (const r of rolls)
+        await ctx.db.insert("messages", {
+          ...base,
+          text: r.label,
+          roll: r.roll,
+          ...(c === "gr" || c === "gmroll"
+            ? { toDm: true, gmOnly: true }
+            : c === "sr"
+              ? { toDm: false, selfOnly: true }
+              : { toDm: false }),
+        });
+      return { damage };
     }
   },
 });

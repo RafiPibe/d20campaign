@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 // and the page works the same when storage is blocked.
 export type Settings = {
   dice3d: boolean;
+  autoDamage: boolean; // "/r Flail" rolls damage straight after the attack instead of offering it
   diceSound: boolean;
   chatSound: boolean;
   lowFx: boolean;
@@ -60,6 +61,7 @@ export const DICE_COLORS = {
 const KEY = "d20campaign.settings";
 const DEFAULTS: Settings = {
   dice3d: true,
+  autoDamage: false,
   diceSound: true,
   chatSound: true,
   lowFx: false,

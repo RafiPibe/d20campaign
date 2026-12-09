@@ -9,11 +9,28 @@ const COMMANDS: Suggestion[] = [
 ];
 const DM_COMMANDS: Suggestion[] = [{ value: "/clearchat", label: "/clearchat", hint: "DM: delete the whole chat history" }];
 
-// "/" lists commands; "/w jo" lists players whose name starts with "jo".
-export function suggest(input: string, names: string[], isDm = false): Suggestion[] {
+// "/" lists commands; "/w jo" lists players whose name starts with "jo";
+// "/r fl" lists what on my sheet matches (weapons, spells, skills, saves).
+export function suggest(
+  input: string,
+  names: string[],
+  isDm = false,
+  rollables: { name: string; hint: string }[] = [],
+): Suggestion[] {
   if (/^\/\S*$/.test(input)) {
     const typed = input.toLowerCase();
     return [...COMMANDS, ...(isDm ? DM_COMMANDS : [])].filter((c) => c.label.startsWith(typed) && c.value !== input);
+  }
+  const r = input.match(/^\/(r|roll|gr|gmroll|sr) (.*)$/i);
+  if (r) {
+    const q = r[2].toLowerCase().trim();
+    // Dice ("1d20+3", "d8") or a finished name: nothing to suggest.
+    if (/^\d|^d\d/.test(q) || rollables.some((x) => x.name.toLowerCase() === q)) return [];
+    const starts = rollables.filter((x) => x.name.toLowerCase().startsWith(q));
+    const inside = rollables.filter((x) => !starts.includes(x) && x.name.toLowerCase().includes(q));
+    return [...starts, ...inside]
+      .slice(0, 6)
+      .map((x) => ({ value: `/${r[1]} ${x.name}`, label: x.name, hint: x.hint }));
   }
   const partial = input.match(/^\/w (.*)$/i)?.[1];
   if (partial === undefined) return [];

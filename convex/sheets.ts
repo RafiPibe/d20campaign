@@ -72,3 +72,23 @@ export const remove = mutation({
     if (sheet) await ctx.db.delete("sheets", sheet._id);
   },
 });
+
+// DM's player picker: each player's character name, keyed by user id.
+export const names = query({
+  args: { campaignId: v.id("campaigns") },
+  handler: async (ctx, { campaignId }) => {
+    await requireMember(ctx, campaignId, "dm");
+    const sheets = await ctx.db
+      .query("sheets")
+      .withIndex("by_campaignId_and_userId", (q) =>
+        q.eq("campaignId", campaignId),
+      )
+      .take(100);
+    return Object.fromEntries(
+      sheets.map((s) => [
+        s.userId,
+        typeof s.data.name === "string" ? s.data.name : "",
+      ]),
+    );
+  },
+});
