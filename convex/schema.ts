@@ -105,6 +105,13 @@ export default defineSchema({
   })
     .index("by_campaignId_and_userId", ["campaignId", "userId"])
     .index("by_userId", ["userId"]),
+  // A player's character sheet: one per player per campaign, a flat map of form fields.
+  // Only that player and the DM can read or change it.
+  sheets: defineTable({
+    campaignId: v.id("campaigns"),
+    userId: v.id("users"),
+    data: v.record(v.string(), v.union(v.string(), v.boolean())),
+  }).index("by_campaignId_and_userId", ["campaignId", "userId"]),
   tokens: defineTable({
     campaignId: v.id("campaigns"),
     stageId: v.optional(v.id("stages")), // optional only until old rows are migrated

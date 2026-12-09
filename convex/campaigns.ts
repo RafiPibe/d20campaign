@@ -223,6 +223,14 @@ export const purge = internalMutation({
       }
       if (rows.length === BATCH) left = true;
     }
+    const sheets = await ctx.db
+      .query("sheets")
+      .withIndex("by_campaignId_and_userId", (q) =>
+        q.eq("campaignId", campaignId),
+      )
+      .take(BATCH);
+    for (const s of sheets) await ctx.db.delete("sheets", s._id);
+    if (sheets.length === BATCH) left = true;
     const steps = await ctx.db
       .query("history")
       .withIndex("by_campaignId_and_gm_and_undone", (q) =>

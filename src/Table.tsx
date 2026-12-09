@@ -33,10 +33,12 @@ import {
   Type,
   WandSparkles,
   ListOrdered,
+  ScrollText,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import { Chat } from "./Chat";
+import { Sheet } from "./Sheet";
 import { DiceRoller } from "./DiceRoller";
 import { DiceTray } from "./Dice";
 import { useRollQueue } from "./rolls";
@@ -184,7 +186,9 @@ export function Table({
       ) &&
       (v as { s: number }).s > 0,
   );
-  const [side, setSide] = useState<"chat" | "characters" | "settings">("chat");
+  const [side, setSide] = useState<
+    "chat" | "characters" | "sheet" | "settings"
+  >("chat");
   const [tool, setTool] = useState<Tool>("select");
   // DM's working layer. Players always work on the token layer.
   const [layerPick, setLayer] = useState<Layer>("tokens");
@@ -649,7 +653,7 @@ export function Table({
             </button>
           </header>
           <div
-            className="grid shrink-0 grid-cols-3 gap-1 border-b border-line p-2"
+            className="grid shrink-0 grid-cols-4 gap-1 border-b border-line p-2"
             role="tablist"
             aria-label="Sidebar"
           >
@@ -657,6 +661,7 @@ export function Table({
               [
                 ["chat", "Chat", MessageSquare],
                 ["characters", "Characters", Users],
+                ["sheet", "Sheet", ScrollText],
                 ["settings", "Settings", SettingsIcon],
               ] as const
             ).map(([id, label, Icon]) => (
@@ -665,10 +670,10 @@ export function Table({
                 role="tab"
                 aria-selected={side === id}
                 onClick={() => setSide(id)}
-                className={`flex h-8 items-center justify-center gap-2 rounded-[8px] text-[13px] transition-colors ${side === id ? "bg-raised text-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "text-fg3 hover:text-fg"}`}
+                className={`flex h-8 min-w-0 items-center justify-center gap-1.5 rounded-[8px] px-1 text-[13px] transition-colors ${side === id ? "bg-raised text-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "text-fg3 hover:text-fg"}`}
               >
-                <Icon size={16} strokeWidth={1.5} />
-                {label}
+                <Icon size={16} strokeWidth={1.5} className="shrink-0" />
+                <span className="truncate">{label}</span>
               </button>
             ))}
           </div>
@@ -678,6 +683,13 @@ export function Table({
           </div>
           {side === "characters" && (
             <Characters
+              campaignId={campaignId}
+              isDm={isDm}
+              members={campaign.members}
+            />
+          )}
+          {side === "sheet" && (
+            <Sheet
               campaignId={campaignId}
               isDm={isDm}
               members={campaign.members}
