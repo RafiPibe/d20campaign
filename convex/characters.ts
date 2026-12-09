@@ -22,6 +22,7 @@ const num = (n: number | undefined) =>
 const cleanBar = (b: Infer<typeof barValidator>) => ({
   value: num(b.value),
   max: num(b.max),
+  temp: num(b.temp) && Math.max(0, num(b.temp)!),
   show: b.show,
   gmOnly: b.gmOnly,
 });

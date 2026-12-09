@@ -488,21 +488,24 @@ export function Table({
       <div className="relative min-h-0" ref={mapArea}>
         {!stage && (
           <p className="absolute inset-0 grid place-items-center text-fg3">
-            Waiting for the DM to open a scene
+            {isDm
+              ? "No scenes yet. Open the folder to make one"
+              : "Waiting for the DM to open a scene"}
           </p>
         )}
-        {isDm && stage && browser && (
+        {isDm && browser && (
           <StageBrowser
             campaignId={campaignId}
             stages={campaign.stages}
-            current={stage._id}
+            current={stage?._id ?? null}
             playerStageId={campaign.playerStageId}
             members={campaign.members}
             tab={browser}
-            size={boardSize(stage, images)}
+            size={stage ? boardSize(stage, images) : null}
             onTab={setBrowser}
             onPick={setStagePick}
             onPlace={async (libraryId, pw, ph) => {
+              if (!stage) throw new Error("Make a scene first");
               await placePicture(stage, libraryId, pw, ph);
               switchLayer("map");
             }}
@@ -1103,6 +1106,12 @@ function Board({
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [panning, setPanning] = useState(false);
   const [menu, setMenu] = useState<MenuSpot | null>(null);
+  const [sheetFor, setSheetFor] = useState<Id<"characters"> | null>(null);
+  const sheetChars = useQuery(
+    api.characters.list,
+    sheetFor ? { campaignId } : "skip",
+  );
+  const sheetChar = sheetChars?.find((c) => c._id === sheetFor);
   const pings = usePings(stageId);
   // Measuring line for the token being dragged; right-click mid-drag adds waypoints (in grid cells).
   const [ruler, setRuler] = useState<{
@@ -1140,6 +1149,22 @@ function Board({
   const canControl = (t: Token) =>
     isDm || t.ownerId === meId || t.controllers.includes(meId);
   const selectedIds = selected?.kind === "tokens" ? selected.ids : [];
+  // Per bar: the selected tokens whose character uses it and I may change it.
+  // A GM-only bar reaches players as {} and never matches.
+  const barIds = [0, 1, 2].map((i) =>
+    (tokens ?? [])
+      .filter((t) => {
+        const b = t.bars[i];
+        return (
+          selectedIds.includes(t._id) &&
+          canControl(t) &&
+          b &&
+          "max" in b &&
+          b.max
+        );
+      })
+      .map((t) => t._id),
+  );
   const selectedDrawings =
     selected?.kind === "tokens" ? (selected.drawings ?? []) : [];
   const canDeleteDrawing = (d: { userId: Id<"users"> }) =>
@@ -2203,7 +2228,18 @@ function Board({
           stageId={stageId}
           isDm={isDm}
           spot={menu}
+          onCharacterSettings={(() => {
+            const id = tokens?.find((t) => t._id === menu.tokenId)?.characterId;
+            return isDm && id ? () => setSheetFor(id) : undefined;
+          })()}
           onClose={() => setMenu(null)}
+        />
+      )}
+      {sheetChar && (
+        <CharacterSheet
+          c={sheetChar}
+          members={campaign.members}
+          onClose={() => setSheetFor(null)}
         />
       )}
       <div
@@ -2471,15 +2507,28 @@ function Board({
                       key={i}
                       className="relative h-[15px] overflow-hidden rounded-full bg-deep/85 shadow-[0_0_0_1px_rgba(0,0,0,0.45)]"
                     >
-                      <div
-                        className="h-full rounded-full transition-[width] duration-200"
-                        style={{
-                          width: `${Math.max(0, Math.min(1, (b.value ?? 0) / b.max)) * 100}%`,
-                          background: BAR_COLORS[i],
-                        }}
-                      />
+                      {/* Temp HP grows the bar past max: a pale piece right after the fill. */}
+                      <div className="flex h-full">
+                        {[
+                          [
+                            Math.max(0, Math.min(b.max, b.value ?? 0)),
+                            BAR_COLORS[i],
+                          ],
+                          [b.temp ?? 0, "#f3d9a4"],
+                        ].map(([n, color], k) => (
+                          <div
+                            key={k}
+                            className="h-full transition-[width] duration-200 first:rounded-l-full last:rounded-r-full"
+                            style={{
+                              width: `${((n as number) / (b.max! + (b.temp ?? 0))) * 100}%`,
+                              background: color as string,
+                            }}
+                          />
+                        ))}
+                      </div>
                       <span className="absolute inset-0 grid place-items-center text-[11px] leading-none font-semibold text-white tabular-nums [text-shadow:0_1px_2px_rgba(0,0,0,0.9)]">
                         {b.value ?? 0} / {b.max}
+                        {b.temp ? ` +${b.temp}` : ""}
                       </span>
                     </div>
                   ) : null,
@@ -2713,6 +2762,7 @@ function Board({
           isDm={isDm}
           meId={meId}
           campaign={campaign}
+          barIds={barIds}
           onDone={() => setSelected(null)}
         />
       )}
@@ -2724,6 +2774,7 @@ function Board({
           drawingIds={selectedDrawings}
           onGm={layer === "gm"}
           isDm={isDm}
+          barIds={barIds}
           onDone={() => setSelected(null)}
         />
       )}
@@ -2914,12 +2965,14 @@ function GroupActions({
   drawingIds,
   onGm,
   isDm,
+  barIds,
   onDone,
 }: {
   tokens: Token[];
   drawingIds: Id<"drawings">[];
   onGm: boolean;
   isDm: boolean;
+  barIds: Id<"tokens">[][];
   onDone: () => void;
 }) {
   const remove = useMutation(api.tokens.remove);
@@ -2944,6 +2997,10 @@ function GroupActions({
             .join(" · ")}{" "}
           selected
         </span>
+        {barIds.map(
+          (ids, i) =>
+            ids.length > 0 && <BarInput key={i} bar={i} tokenIds={ids} />,
+        )}
         {isDm && (
           <Button
             variant="ghost"
@@ -2981,17 +3038,79 @@ function GroupActions({
   );
 }
 
+// One bar's change for the selected tokens: "-12" or "12" takes away, "+5" adds.
+// Red (bar 3) is HP, with Half to round damage down for a made save.
+function BarInput({
+  bar,
+  tokenIds,
+}: {
+  bar: number;
+  tokenIds: Id<"tokens">[];
+}) {
+  const adjustBar = useMutation(api.tokens.adjustBar);
+  const [text, setText] = useState("");
+  const [half, setHalf] = useState(false);
+  const hp = bar === 2;
+  const apply = () => {
+    const m = /^\s*([+-]?)\s*(\d{1,5})\s*$/.exec(text);
+    if (!m) return;
+    const n = Number(m[2]);
+    const delta = m[1] === "+" ? n : -(hp && half ? Math.floor(n / 2) : n);
+    setText("");
+    void adjustBar({ tokenIds, bar, delta }).catch((e) => alert(errorText(e)));
+  };
+  return (
+    <div className="flex items-center gap-1.5 rounded-[8px] border border-line pl-2">
+      <span
+        className="size-2 rounded-full"
+        style={{ background: BAR_COLORS[bar] }}
+      />
+      {hp && <span className="text-[12px] text-fg3">HP</span>}
+      <input
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => e.key === "Enter" && apply()}
+        inputMode="numeric"
+        aria-label={
+          hp
+            ? "Damage, or + to heal. Enter applies"
+            : `Bar ${bar + 1}: amount to take away, or + to add. Enter applies`
+        }
+        title={
+          hp
+            ? "12 or -12 for damage, +5 to heal, then Enter"
+            : "-3 takes away, +3 adds, then Enter"
+        }
+        placeholder={hp ? "-dmg / +heal" : "-n / +n"}
+        className={`h-8 ${hp ? "w-24" : "w-16"} bg-transparent text-[13px] text-fg tabular-nums outline-none placeholder:text-fg3`}
+      />
+      {hp && (
+        <button
+          aria-pressed={half}
+          title="Half damage (made the save)"
+          onClick={() => setHalf(!half)}
+          className={`h-8 rounded-r-[7px] border-l border-line px-2 text-[12px] transition-colors ${half ? "bg-raised text-fg" : "text-fg3 hover:text-fg"}`}
+        >
+          Half
+        </button>
+      )}
+    </div>
+  );
+}
+
 function TokenActions({
   token,
   isDm,
   meId,
   campaign,
+  barIds,
   onDone,
 }: {
-  token: Doc<"tokens"> | undefined;
+  token: Token | undefined;
   isDm: boolean;
   meId: Id<"users">;
   campaign: Campaign;
+  barIds: Id<"tokens">[][];
   onDone: () => void;
 }) {
   const characters = useQuery(
@@ -3003,7 +3122,11 @@ function TokenActions({
   const setHidden = useMutation(api.tokens.setHidden);
   const remove = useMutation(api.tokens.remove);
   const resize = useMutation(api.tokens.resize);
-  if (!token || (!isDm && token.ownerId !== meId)) return null;
+  if (
+    !token ||
+    (!isDm && token.ownerId !== meId && !token.controllers.includes(meId))
+  )
+    return null;
   const size = token.size ?? 1;
   return (
     <div className="pointer-events-none absolute inset-x-0 top-3 z-40 flex justify-center">
@@ -3012,6 +3135,10 @@ function TokenActions({
         onPointerDown={(e) => e.stopPropagation()}
       >
         <span className="px-3 text-[13px] font-medium">{token.name}</span>
+        {barIds.map(
+          (ids, i) =>
+            ids.length > 0 && <BarInput key={i} bar={i} tokenIds={ids} />,
+        )}
         {isDm && (
           <div
             className="flex items-center rounded-[8px] border border-line"

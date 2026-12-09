@@ -28,6 +28,7 @@ Live at [d20campaign.vercel.app](https://d20campaign.vercel.app).
 
 - Characters have folders, pictures, token frames and a list of players who control them. Drag a character onto the map to place its token.
 - Token bars show value / max, and each bar can be visible to everyone or GM-only.
+- Damage and healing: select one or more tokens, type `12` or `-12` (damage) or `+5` (heal) in the top bar and press Enter. Every bar in use gets its own field; the red bar (bar 3) is HP and has Half, which rounds damage down for a made save. Bars stay between 0 and max.
 - Nameplates can be always shown or GM-only. The DM can hide tokens on the GM layer.
 - Status markers: select a token and open the round button for 5e conditions, buff/debuff icons, colour dots and a big red X.
 

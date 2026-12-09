@@ -41,6 +41,7 @@ export const measurementValidator = v.object({
 export const barValidator = v.object({
   value: v.optional(v.number()),
   max: v.optional(v.number()),
+  temp: v.optional(v.number()), // temporary HP, HP bar only: soaks damage first
   show: v.optional(v.boolean()), // drawn above the character's tokens
   gmOnly: v.optional(v.boolean()), // only the DM sees it
 });

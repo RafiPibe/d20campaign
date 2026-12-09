@@ -116,11 +116,11 @@ export function StageBrowser({
 }: {
   campaignId: Id<"campaigns">;
   stages: StageInfo[];
-  current: Id<"stages">;
+  current: Id<"stages"> | null; // null: no scene yet, so the DM can make the first one
   playerStageId: Id<"stages"> | null;
   members: Player[];
   tab: BrowserTab;
-  size: { cols: number; rows: number };
+  size: { cols: number; rows: number } | null;
   onTab: (tab: BrowserTab) => void;
   onPick: (id: Id<"stages"> | null) => void;
   onPlace: (
@@ -377,7 +377,14 @@ export function StageBrowser({
           {currentStage?.name}
         </span>
         {/* Keyed by stage so the inputs show each stage's own size. */}
-        <SizeForm key={current} stageId={current} size={size} onError={fail} />
+        {current && size && (
+          <SizeForm
+            key={current}
+            stageId={current}
+            size={size}
+            onError={fail}
+          />
+        )}
         <div role="tablist" className="ml-2 flex rounded-[8px] bg-raised p-0.5">
           {tabBtn("stages", "Scenes")}
           {tabBtn("images", "Images")}

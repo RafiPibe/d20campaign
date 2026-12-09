@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useRef, useState } from "react";
-import { ListOrdered, Radio, Redo2, Undo2 } from "lucide-react";
+import { ListOrdered, Radio, Redo2, Settings2, Undo2 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 
@@ -96,12 +96,14 @@ export function BoardMenu({
   stageId,
   isDm,
   spot,
+  onCharacterSettings,
   onClose,
 }: {
   campaignId: Id<"campaigns">;
   stageId: Id<"stages">;
   isDm: boolean;
   spot: MenuSpot;
+  onCharacterSettings?: () => void; // DM, right-clicked a character's token
   onClose: () => void;
 }) {
   const status = useQuery(api.history.status, { campaignId });
@@ -179,6 +181,8 @@ export function BoardMenu({
             {item("Add turn", ListOrdered, isDm || !!turns, () =>
               addTurn({ tokenId: spot.tokenId! }),
             )}
+            {onCharacterSettings &&
+              item("Character settings", Settings2, true, onCharacterSettings)}
           </>
         )}
         {isDm && (

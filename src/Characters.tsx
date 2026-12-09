@@ -438,7 +438,11 @@ export function CharacterSheet({
   return createPortal(
     <div
       className="hud fixed inset-0 z-50 grid place-items-center bg-deep/60 p-4"
-      onPointerDown={(e) => e.target === e.currentTarget && onClose()}
+      onPointerDown={(e) => {
+        // A portal still bubbles through the React tree: keep the board from grabbing the pointer.
+        e.stopPropagation();
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <div
         role="dialog"
@@ -514,7 +518,26 @@ function BarsEditor({ c }: { c: Character }) {
               className="size-2.5 rounded-full"
               style={{ background: BAR_COLORS[i] }}
             />
-            Bar {i + 1}
+            {i === 2 ? "Bar 3 · HP" : `Bar ${i + 1}`}
+            {(b.value !== undefined ||
+              b.max !== undefined ||
+              b.temp !== undefined) && (
+              <button
+                onClick={() =>
+                  save(
+                    set(i, {
+                      value: undefined,
+                      max: undefined,
+                      temp: undefined,
+                    }),
+                  )
+                }
+                aria-label={`Clear bar ${i + 1}`}
+                className="ml-auto rounded-[6px] px-1.5 py-0.5 text-[12px] text-fg3 hover:bg-raised hover:text-fg"
+              >
+                Clear
+              </button>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <input
@@ -536,6 +559,24 @@ function BarsEditor({ c }: { c: Character }) {
               onChange={(e) => setBars(set(i, { max: num(e.target.value) }))}
               onBlur={() => save(bars)}
             />
+            {i === 2 && (
+              <>
+                <span className="text-fg3">+</span>
+                <input
+                  type="number"
+                  min={0}
+                  aria-label="Temporary HP"
+                  title="Temporary HP: damage takes it first"
+                  placeholder="Temp"
+                  className={box}
+                  value={b.temp ?? ""}
+                  onChange={(e) =>
+                    setBars(set(i, { temp: num(e.target.value) }))
+                  }
+                  onBlur={() => save(bars)}
+                />
+              </>
+            )}
           </div>
           <div className="flex gap-4">
             {toggle(i, "show", "Show on token")}

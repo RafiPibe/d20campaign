@@ -278,3 +278,39 @@ export const clearMarkers = mutation({
     await rec.commit(token.campaignId, me);
   },
 });
+
+// Adds to (or, negative, takes from) one bar of each selected token's character, clamped to
+// 0..max. Bar 2 (red) is HP. Several tokens of one character change it once.
+export const adjustBar = mutation({
+  args: {
+    tokenIds: v.array(v.id("tokens")),
+    bar: v.number(),
+    delta: v.number(),
+  },
+  handler: async (ctx, { tokenIds, bar, delta }) => {
+    if (![0, 1, 2].includes(bar)) throw new ConvexError("Bad bar");
+    if (tokenIds.length > 100)
+      throw new ConvexError("Change at most 100 tokens at once");
+    if (!Number.isFinite(delta)) throw new ConvexError("Bad amount");
+    delta = Math.round(Math.max(-99999, Math.min(99999, delta)));
+    const done = new Set<string>();
+    for (const tokenId of tokenIds) {
+      const { token, me } = await loadOwned(ctx, tokenId);
+      if (!token.characterId || done.has(token.characterId)) continue;
+      done.add(token.characterId);
+      const c = await ctx.db.get("characters", token.characterId);
+      const b = c?.bars?.[bar];
+      // No max = bar not in use; players can't change a bar they aren't shown.
+      if (!c || !b?.max || (b.gmOnly && me.role !== "dm")) continue;
+      // Temp HP soaks damage first; healing never adds to it.
+      const soak = delta < 0 ? Math.min(b.temp ?? 0, -delta) : 0;
+      const temp = b.temp === undefined ? undefined : b.temp - soak;
+      const value = Math.max(0, Math.min(b.max, (b.value ?? 0) + delta + soak));
+      await ctx.db.patch("characters", c._id, {
+        bars: c.bars!.map((x, i) =>
+          i === bar ? { ...x, value, temp: temp || undefined } : x,
+        ),
+      });
+    }
+  },
+});
