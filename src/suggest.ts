@@ -6,11 +6,26 @@ export type Suggestion = { value: string; label: string; hint: string };
 // dm: only the DM is shown it (players don't see /gr, like the dice roller's GM option).
 const COMMANDS: (Suggestion & { dm?: boolean })[] = [
   { value: "/r ", label: "/r", hint: "roll for everyone" },
-  { value: "/gr ", label: "/gr", hint: "GM roll, only the DM sees it", dm: true },
+  {
+    value: "/gr ",
+    label: "/gr",
+    hint: "GM roll, only the DM sees it",
+    dm: true,
+  },
   { value: "/sr ", label: "/sr", hint: "secret roll, only you see it" },
   { value: "/hpr ", label: "/hpr", hint: "roll hit points for a class" },
+  {
+    value: "/asr",
+    label: "/asr",
+    hint: "ability score: 4d6, drop the lowest",
+  },
   { value: "/w ", label: "/w", hint: "whisper to a player or the DM" },
-  { value: "/clearchat", label: "/clearchat", hint: "DM: delete the whole chat history", dm: true },
+  {
+    value: "/clearchat",
+    label: "/clearchat",
+    hint: "DM: delete the whole chat history",
+    dm: true,
+  },
 ];
 
 // "/" lists commands; "/w jo" lists players whose name starts with "jo";
@@ -23,9 +38,9 @@ export function suggest(
 ): Suggestion[] {
   if (/^\/\S*$/.test(input)) {
     const typed = input.toLowerCase();
-    return COMMANDS.filter((c) => (isDm || !c.dm) && c.label.startsWith(typed) && c.value !== input).map(
-      ({ value, label, hint }) => ({ value, label, hint }),
-    );
+    return COMMANDS.filter(
+      (c) => (isDm || !c.dm) && c.label.startsWith(typed) && c.value !== input,
+    ).map(({ value, label, hint }) => ({ value, label, hint }));
   }
   const hp = input.match(/^\/hpr (\S*)$/i);
   if (hp) {
@@ -33,18 +48,27 @@ export function suggest(
     if (HIT_DICE[q]) return [];
     return Object.entries(HIT_DICE)
       .filter(([c]) => c.startsWith(q))
-      .map(([c, d]) => ({ value: `/hpr ${c}`, label: c[0].toUpperCase() + c.slice(1), hint: `d${d} hit die` }));
+      .map(([c, d]) => ({
+        value: `/hpr ${c}`,
+        label: c[0].toUpperCase() + c.slice(1),
+        hint: `d${d} hit die`,
+      }));
   }
   const r = input.match(/^\/(r|roll|gr|gmroll|sr) (.*)$/i);
   if (r) {
     const q = r[2].toLowerCase().trim();
     // Dice ("1d20+3", "d8") or a finished name: nothing to suggest.
-    if (/^\d|^d\d/.test(q) || rollables.some((x) => x.name.toLowerCase() === q)) return [];
+    if (/^\d|^d\d/.test(q) || rollables.some((x) => x.name.toLowerCase() === q))
+      return [];
     const starts = rollables.filter((x) => x.name.toLowerCase().startsWith(q));
-    const inside = rollables.filter((x) => !starts.includes(x) && x.name.toLowerCase().includes(q));
-    return [...starts, ...inside]
-      .slice(0, 6)
-      .map((x) => ({ value: `/${r[1]} ${x.name}`, label: x.name, hint: x.hint }));
+    const inside = rollables.filter(
+      (x) => !starts.includes(x) && x.name.toLowerCase().includes(q),
+    );
+    return [...starts, ...inside].slice(0, 6).map((x) => ({
+      value: `/${r[1]} ${x.name}`,
+      label: x.name,
+      hint: x.hint,
+    }));
   }
   const partial = input.match(/^\/w (.*)$/i)?.[1];
   if (partial === undefined) return [];

@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from "convex/react";
+import { Prose } from "./Prose";
 import { useState } from "react";
 import { ChevronDown, Plus, Search } from "lucide-react";
 import { api } from "../convex/_generated/api";
@@ -16,20 +17,13 @@ import {
 
 // Left-sidebar spell lookup: search the 2024 free rules, read a spell, add it to my sheet.
 // No campaignId (the homepage): browse only.
-export function SpellSearch({
-  campaignId,
-}: {
-  campaignId?: Id<"campaigns">;
-}) {
+export function SpellSearch({ campaignId }: { campaignId?: Id<"campaigns"> }) {
   const { spells, error: loadError } = useSpells();
   const [query, setQuery] = useState("");
   const [level, setLevel] = useState<number | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const sheet = useQuery(
-    api.sheets.get,
-    campaignId ? { campaignId } : "skip",
-  );
+  const sheet = useQuery(api.sheets.get, campaignId ? { campaignId } : "skip");
   const save = useMutation(api.sheets.set);
 
   // Spell rows already used on my sheet, and the names on it.
@@ -195,13 +189,13 @@ function SpellDetails({
           </div>
         ))}
       </dl>
-      <p className="text-[12px] leading-snug whitespace-pre-wrap text-fg2">
-        {s.desc}
-      </p>
+      <div className="text-[12px] leading-snug whitespace-pre-wrap text-fg2">
+        <Prose text={s.desc} />
+      </div>
       {s.higher_level && (
         <p className="text-[12px] leading-snug text-fg2">
           <span className="text-fg">Using a higher-level spell slot. </span>
-          {s.higher_level}
+          <Prose text={s.higher_level} />
         </p>
       )}
       {onAdd && (
