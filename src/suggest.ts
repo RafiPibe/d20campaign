@@ -1,4 +1,6 @@
 // Pure, so it can be tested with plain node.
+import { HIT_DICE } from "../convex/dice";
+
 export type Suggestion = { value: string; label: string; hint: string };
 
 // dm: only the DM is shown it (players don't see /gr, like the dice roller's GM option).
@@ -6,6 +8,7 @@ const COMMANDS: (Suggestion & { dm?: boolean })[] = [
   { value: "/r ", label: "/r", hint: "roll for everyone" },
   { value: "/gr ", label: "/gr", hint: "GM roll, only the DM sees it", dm: true },
   { value: "/sr ", label: "/sr", hint: "secret roll, only you see it" },
+  { value: "/hpr ", label: "/hpr", hint: "roll hit points for a class" },
   { value: "/w ", label: "/w", hint: "whisper to a player or the DM" },
   { value: "/clearchat", label: "/clearchat", hint: "DM: delete the whole chat history", dm: true },
 ];
@@ -23,6 +26,14 @@ export function suggest(
     return COMMANDS.filter((c) => (isDm || !c.dm) && c.label.startsWith(typed) && c.value !== input).map(
       ({ value, label, hint }) => ({ value, label, hint }),
     );
+  }
+  const hp = input.match(/^\/hpr (\S*)$/i);
+  if (hp) {
+    const q = hp[1].toLowerCase();
+    if (HIT_DICE[q]) return [];
+    return Object.entries(HIT_DICE)
+      .filter(([c]) => c.startsWith(q))
+      .map(([c, d]) => ({ value: `/hpr ${c}`, label: c[0].toUpperCase() + c.slice(1), hint: `d${d} hit die` }));
   }
   const r = input.match(/^\/(r|roll|gr|gmroll|sr) (.*)$/i);
   if (r) {

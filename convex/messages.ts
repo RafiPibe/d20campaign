@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { requireMember } from "./access";
-import { roll, type Roll } from "./dice";
+import { hpRoll, roll, type Roll } from "./dice";
 import { matchRecipient } from "./whisper";
 import { sheetRolls } from "./sheetRolls";
 
@@ -40,7 +40,7 @@ export const list = query({
 
 // Chat commands:
 //   /r 1d20+5   roll for everyone          /gr 1d20   GM roll, only the DM sees the result
-//   /sr 1d20    secret roll, only you see it
+//   /sr 1d20    secret roll, only you see it   /hpr fighter+2   HP roll with that class's hit die
 //   /w Name text   whisper to that player (only you two see it)   /w text   whisper to the DM
 export const send = mutation({
   args: { campaignId: v.id("campaigns"), body: v.string() },
@@ -96,6 +96,18 @@ export const send = mutation({
           toName: hit.member.name,
         });
       }
+    } else if (cmd.toLowerCase() === "hpr") {
+      const hp = hpRoll(rest);
+      if (!hp)
+        throw new ConvexError(
+          `Can't roll HP for "${rest}". Try /hpr fighter or /hpr wizard+1`,
+        );
+      await ctx.db.insert("messages", {
+        ...base,
+        text: hp.label,
+        roll: hp.roll,
+        toDm: false,
+      });
     } else {
       // Label after the dice is optional: "/r 1d20+3 stealth"
       const [, expr, label = ""] =

@@ -44,3 +44,27 @@ export function roll(
   }
   return pos === src.length && out.dice.length > 0 ? out : null;
 }
+
+// Hit die per class (2024 rules), for "/hpr fighter" or "/hpr wizard +1".
+export const HIT_DICE: Record<string, number> = {
+  barbarian: 12,
+  fighter: 10,
+  paladin: 10,
+  ranger: 10,
+  bard: 8,
+  cleric: 8,
+  druid: 8,
+  monk: 8,
+  rogue: 8,
+  warlock: 8,
+  sorcerer: 6,
+  wizard: 6,
+};
+
+// "fighter+2" → 1d10+2 labelled "Fighter HP"; null for an unknown class or bad modifier.
+export function hpRoll(rest: string): { roll: Roll; label: string } | null {
+  const [, cls, mod = ""] = rest.trim().match(/^([a-z]+)\s*([+-]\s*\d+)?$/i) ?? [];
+  const sides = cls && HIT_DICE[cls.toLowerCase()];
+  const r = sides ? roll(`1d${sides}${mod.replace(/\s/g, "")}`) : null;
+  return r && { roll: r, label: `${cls[0].toUpperCase()}${cls.slice(1).toLowerCase()} HP` };
+}

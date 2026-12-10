@@ -6,6 +6,7 @@ import type { Doc, Id } from "../convex/_generated/dataModel";
 import { errorText } from "./errors";
 import { suggest } from "./suggest";
 import { rollOptions } from "../convex/sheetRolls";
+import { HIT_DICE } from "../convex/dice";
 import { useSettings } from "./settings";
 
 const QUICK_DICE = [4, 6, 8, 10, 12, 20, 100];
@@ -215,13 +216,15 @@ export function Chat({
           <p className="mt-2 text-[12px] text-neg">{error}</p>
         ) : (
           <p className="mt-2 text-[12px] leading-4 text-fg3">
-            <Kbd>/r</Kbd> roll{" "}
+            <Kbd tip="Roll for everyone: /r 1d20+3, or a skill, weapon or spell from your sheet">/r</Kbd> roll{" "}
             {campaign?.me.role === "dm" && (
               <>
-                <Kbd>/gr</Kbd> GM roll{" "}
+                <Kbd tip="GM roll: only the DM sees the result">/gr</Kbd> GM roll{" "}
               </>
             )}
-            <Kbd>/sr</Kbd> secret <Kbd>/w name</Kbd> whisper
+            <Kbd tip="Secret roll: only you see it">/sr</Kbd> secret{" "}
+            <Kbd tip={HP_TIP}>/hpr class</Kbd> HP{" "}
+            <Kbd tip="Whisper to a player, or to the DM with no name">/w name</Kbd> whisper
           </p>
         )}
       </div>
@@ -229,9 +232,19 @@ export function Chat({
   );
 }
 
-function Kbd({ children }: { children: React.ReactNode }) {
+// "Barbarian d12 · Fighter d10 · …", shown on hover over /hpr.
+export const HP_TIP =
+  "Roll a level's hit points with your class's hit die, e.g. /hpr fighter+2 (Con modifier). " +
+  Object.entries(HIT_DICE)
+    .map(([c, d]) => `${c[0].toUpperCase()}${c.slice(1)} d${d}`)
+    .join(" · ");
+
+function Kbd({ children, tip }: { children: React.ReactNode; tip?: string }) {
   return (
-    <kbd className="mr-1 ml-2 rounded-[4px] border border-line bg-card px-1 font-sans text-[11px] text-fg2 first:ml-0">
+    <kbd
+      title={tip}
+      className="mr-1 ml-2 cursor-help rounded-[4px] border border-line bg-card px-1 font-sans text-[11px] text-fg2 first:ml-0"
+    >
       {children}
     </kbd>
   );
@@ -285,7 +298,7 @@ function Message({ m, grouped }: { m: Doc<"messages">; grouped: boolean }) {
 }
 
 // The rich moment of the screen: each die drawn as a face, the total set large.
-function RollCard({
+export function RollCard({
   roll,
   label,
 }: {
