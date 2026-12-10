@@ -14,10 +14,12 @@ import {
   useSignUpWithUsernamePassword,
 } from "@convex-dev/auth/methods/username-password/react";
 import { Component, useEffect, useState, type ReactNode } from "react";
-import { ChevronRight, LogOut } from "lucide-react";
+import { BookOpen, ChevronRight, LogOut, Sword, X } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { Table } from "./Table";
+import { Catalog } from "./CatalogPanel";
+import { SpellSearch } from "./SpellSearch";
 import { Button, Field, Logo } from "./ui";
 import { errorText } from "./errors";
 import { useSettings } from "./settings";
@@ -335,6 +337,7 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [browse, setBrowse] = useState<"spells" | "items" | null>(null);
 
   const run = (p: Promise<Id<"campaigns">>) => {
     setError(null);
@@ -424,7 +427,67 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
         </form>
       </div>
       {error && <p className="mt-4 text-[13px] text-neg">{error}</p>}
+
+      <h2 className="mt-12 font-medium">Rules reference</h2>
+      <div className="mt-3 grid gap-4 sm:grid-cols-2">
+        {(
+          [
+            ["spells", BookOpen, "Spells", "Every spell, by level or class"],
+            [
+              "items",
+              Sword,
+              "Catalog",
+              "Weapons, armor, gear and magic items",
+            ],
+          ] as const
+        ).map(([k, Icon, title, sub]) => (
+          <button
+            key={k}
+            onClick={() => setBrowse(k)}
+            className="flex items-center gap-3 rounded-[14px] border border-line bg-card p-5 text-left transition-colors hover:bg-raised"
+          >
+            <Icon size={18} strokeWidth={1.5} className="shrink-0 text-fg2" />
+            <span className="flex-1">
+              <span className="block font-medium">{title}</span>
+              <span className="block text-[13px] text-fg3">{sub}</span>
+            </span>
+            <ChevronRight size={16} strokeWidth={1.5} className="text-fg3" />
+          </button>
+        ))}
+      </div>
+      {browse === "items" && <Catalog onClose={() => setBrowse(null)} />}
+      {browse === "spells" && <SpellsDialog onClose={() => setBrowse(null)} />}
     </main>
+  );
+}
+
+// SpellSearch is a sidebar panel at the table; on the homepage it opens in a dialog.
+function SpellsDialog({ onClose }: { onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-deep/60 p-4"
+      onPointerDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-label="Spells"
+        className="relative w-full max-w-md rounded-[14px] border border-line bg-card p-4 shadow-[0_12px_32px_rgba(0,0,0,0.5)]"
+      >
+        <button
+          aria-label="Close"
+          onClick={onClose}
+          className="absolute top-3 right-3 grid size-8 place-items-center rounded-[8px] text-fg2 hover:bg-raised hover:text-fg"
+        >
+          <X size={16} strokeWidth={1.5} />
+        </button>
+        <SpellSearch />
+      </div>
+    </div>
   );
 }
 

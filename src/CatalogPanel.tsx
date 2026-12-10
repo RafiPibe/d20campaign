@@ -31,7 +31,7 @@ export function Catalog({
   campaignId,
   onClose,
 }: {
-  campaignId: Id<"campaigns">;
+  campaignId?: Id<"campaigns">; // none on the homepage: browse only, no "Add to my sheet"
   onClose: () => void;
 }) {
   const items = useItems();
@@ -41,7 +41,10 @@ export function Catalog({
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
-  const sheet = useQuery(api.sheets.get, { campaignId });
+  const sheet = useQuery(
+    api.sheets.get,
+    campaignId ? { campaignId } : "skip",
+  );
   const save = useMutation(api.sheets.set);
 
   useEffect(() => {
@@ -67,7 +70,7 @@ export function Catalog({
 
   const add = (e: Entry) => {
     const { values } = addToSheet(e, sheet ?? {});
-    if (!values) return;
+    if (!values || !campaignId) return;
     setError(null);
     save({ campaignId, values }).then(
       () => setAdded(e.key),
@@ -170,7 +173,7 @@ export function Catalog({
               <Details
                 key={open.key}
                 e={open}
-                action={addToSheet(open, sheet ?? {}).label}
+                action={campaignId && addToSheet(open, sheet ?? {}).label}
                 full={!addToSheet(open, sheet ?? {}).values}
                 done={added === open.key}
                 onAdd={() => add(open)}
@@ -192,7 +195,7 @@ function Details({
   onAdd,
 }: {
   e: Entry;
-  action: string;
+  action: string | undefined;
   full: boolean;
   done: boolean;
   onAdd: () => void;
@@ -236,18 +239,20 @@ function Details({
           </div>
         ))}
       </dl>
-      <button
-        disabled={full}
-        onClick={onAdd}
-        className="flex h-8 w-fit items-center gap-1.5 rounded-[8px] bg-raised px-3 text-[13px] font-medium text-fg hover:bg-raised/70 disabled:text-fg3"
-      >
-        {done ? (
-          <Check size={14} strokeWidth={1.75} />
-        ) : (
-          !full && <Plus size={14} strokeWidth={1.75} />
-        )}
-        {done ? "Added" : action}
-      </button>
+      {action && (
+        <button
+          disabled={full}
+          onClick={onAdd}
+          className="flex h-8 w-fit items-center gap-1.5 rounded-[8px] bg-raised px-3 text-[13px] font-medium text-fg hover:bg-raised/70 disabled:text-fg3"
+        >
+          {done ? (
+            <Check size={14} strokeWidth={1.75} />
+          ) : (
+            !full && <Plus size={14} strokeWidth={1.75} />
+          )}
+          {done ? "Added" : action}
+        </button>
+      )}
       {e.desc && (
         <p className="text-[13px] leading-relaxed whitespace-pre-wrap text-fg2">
           {e.desc}

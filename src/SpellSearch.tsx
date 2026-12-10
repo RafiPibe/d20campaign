@@ -15,13 +15,21 @@ import {
 } from "./spells";
 
 // Left-sidebar spell lookup: search the 2024 free rules, read a spell, add it to my sheet.
-export function SpellSearch({ campaignId }: { campaignId: Id<"campaigns"> }) {
+// No campaignId (the homepage): browse only.
+export function SpellSearch({
+  campaignId,
+}: {
+  campaignId?: Id<"campaigns">;
+}) {
   const { spells, error: loadError } = useSpells();
   const [query, setQuery] = useState("");
   const [level, setLevel] = useState<number | null>(null);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const sheet = useQuery(api.sheets.get, { campaignId });
+  const sheet = useQuery(
+    api.sheets.get,
+    campaignId ? { campaignId } : "skip",
+  );
   const save = useMutation(api.sheets.set);
 
   // Spell rows already used on my sheet, and the names on it.
@@ -58,7 +66,7 @@ export function SpellSearch({ campaignId }: { campaignId: Id<"campaigns"> }) {
     : [];
 
   const add = (s: Spell) => {
-    if (free === undefined) return;
+    if (free === undefined || !campaignId) return;
     setError(null);
     void save({ campaignId, values: toSheetFields(s, free) }).catch((e) =>
       setError(errorText(e)),
@@ -132,7 +140,7 @@ export function SpellSearch({ campaignId }: { campaignId: Id<"campaigns"> }) {
                   s={s}
                   onSheet={mine.has(s.name.toLowerCase())}
                   full={free === undefined}
-                  onAdd={() => add(s)}
+                  onAdd={campaignId && (() => add(s))}
                 />
               )}
             </li>
@@ -152,7 +160,7 @@ function SpellDetails({
   s: Spell;
   onSheet: boolean;
   full: boolean;
-  onAdd: () => void;
+  onAdd: (() => void) | undefined;
 }) {
   const components = [
     s.verbal && "V",
@@ -196,18 +204,20 @@ function SpellDetails({
           {s.higher_level}
         </p>
       )}
-      <button
-        disabled={onSheet || full}
-        onClick={onAdd}
-        className="flex h-8 items-center justify-center gap-1.5 rounded-[8px] bg-raised text-[13px] font-medium text-fg hover:bg-raised/70 disabled:text-fg3"
-      >
-        {!onSheet && <Plus size={14} strokeWidth={1.75} />}
-        {onSheet
-          ? "On your sheet"
-          : full
-            ? "Your spell list is full"
-            : "Add to my sheet"}
-      </button>
+      {onAdd && (
+        <button
+          disabled={onSheet || full}
+          onClick={onAdd}
+          className="flex h-8 items-center justify-center gap-1.5 rounded-[8px] bg-raised text-[13px] font-medium text-fg hover:bg-raised/70 disabled:text-fg3"
+        >
+          {!onSheet && <Plus size={14} strokeWidth={1.75} />}
+          {onSheet
+            ? "On your sheet"
+            : full
+              ? "Your spell list is full"
+              : "Add to my sheet"}
+        </button>
+      )}
     </div>
   );
 }
