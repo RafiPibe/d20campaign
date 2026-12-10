@@ -19,6 +19,7 @@ export type Settings = {
   diceColor: keyof typeof DICE_COLORS;
   sideWidth: number;
   sideCollapsed: boolean;
+  homeDice: boolean; // homepage dice panel open
   theme: "dark" | "light";
   measureShape: "line" | "square" | "circle" | "cone";
   measureSnap: "center" | "corner" | "none";
@@ -76,6 +77,7 @@ const DEFAULTS: Settings = {
   diceColor: "ivory",
   sideWidth: 340,
   sideCollapsed: false,
+  homeDice: true,
   theme: "dark",
   measureShape: "line",
   measureSnap: "center",

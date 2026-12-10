@@ -27,8 +27,12 @@ const CONFIG = {
 export function DiceTray({
   message,
   onDone,
+  options,
 }: {
-  message: Message | null;
+  // Overrides for a small field, e.g. smaller dice so they stay in view.
+  options?: Partial<typeof CONFIG>;
+  // The homepage rolls locally, so it passes the few message fields this uses.
+  message: (Pick<Message, "name" | "text" | "roll"> & { _id: string }) | null;
   onDone: () => void;
 }) {
   const box = useRef<Promise<DiceBox> | null>(null);
@@ -62,6 +66,7 @@ export function DiceTray({
       async ({ default: Box }) => {
         const b = new Box("#dice-tray", {
           ...CONFIG,
+          ...options,
           theme_customColorset: {
             ...CONFIG.theme_customColorset,
             ...DICE_COLORS[s.diceColor],
@@ -76,7 +81,7 @@ export function DiceTray({
       .then((b) => b.roll(notation(message.roll!)!))
       .catch(() => {})
       .then(finish);
-  }, [message, onDone]);
+  }, [message, onDone, options]);
 
   // Clear the settled dice a moment after the last roll.
   useEffect(() => {
@@ -93,7 +98,8 @@ export function DiceTray({
       <div id="dice-tray" className="absolute inset-0 [&>canvas]:size-full" />
       {message && (
         <p className="absolute top-3 left-1/2 -translate-x-1/2 rounded-[8px] border border-line bg-card/90 px-3 py-1 text-[13px] text-fg2 backdrop-blur-sm">
-          {message.name} rolls {message.text || message.roll!.expr}
+          {message.name && `${message.name} rolls `}
+          {message.text || message.roll!.expr}
         </p>
       )}
     </div>

@@ -14,7 +14,14 @@ import {
   useSignUpWithUsernamePassword,
 } from "@convex-dev/auth/methods/username-password/react";
 import { Component, useEffect, useState, type ReactNode } from "react";
-import { BookOpen, ChevronRight, LogOut, Sword, X } from "lucide-react";
+import {
+  BookOpen,
+  ChevronRight,
+  LogOut,
+  PanelRightClose,
+  Sword,
+  X,
+} from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { Table } from "./Table";
@@ -23,7 +30,7 @@ import { SpellSearch } from "./SpellSearch";
 import { HomeDice } from "./HomeDice";
 import { Button, Field, Logo } from "./ui";
 import { errorText } from "./errors";
-import { useSettings } from "./settings";
+import { setSettings, useSettings } from "./settings";
 
 // Route lives in the hash: "#/c/<campaignId>" opens a table, anything else is the lobby.
 function useCampaignRoute() {
@@ -339,6 +346,7 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [browse, setBrowse] = useState<"spells" | "items" | null>(null);
+  const { homeDice } = useSettings();
 
   const run = (p: Promise<Id<"campaigns">>) => {
     setError(null);
@@ -346,124 +354,162 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
   };
 
   return (
-    <main className="mx-auto max-w-180 px-4 pt-6 pb-16 sm:px-8">
-      <header className="flex h-12 items-center justify-between">
-        <Logo />
-        <Button onClick={() => void signOut()}>
-          <LogOut size={16} strokeWidth={1.5} />
-          Sign out
-        </Button>
-      </header>
+    // The dice panel slides in from the right; on wide screens the page makes room for it.
+    <div
+      className={`transition-[padding] duration-300 motion-reduce:transition-none ${homeDice ? "xl:pr-[26rem]" : ""}`}
+    >
+      <main className="mx-auto w-full max-w-180 px-4 pt-6 pb-16 sm:px-8">
+        <header
+          // Room for the fixed Roll dice button when the page is narrow.
+          className={`flex h-12 items-center justify-between ${homeDice ? "" : "max-lg:pr-44"}`}
+        >
+          <Logo />
+          <Button onClick={() => void signOut()}>
+            <LogOut size={16} strokeWidth={1.5} />
+            Sign out
+          </Button>
+        </header>
 
-      <h1 className="mt-16 text-[32px] leading-[1.15] font-medium">
-        Campaigns
-      </h1>
+        <h1 className="mt-16 text-[32px] leading-[1.15] font-medium">
+          Campaigns
+        </h1>
 
-      <section className="mt-8 overflow-hidden rounded-[14px] border border-line bg-card">
-        {campaigns === undefined ? (
-          <p className="px-5 py-4 text-fg3">Loading</p>
-        ) : campaigns.length === 0 ? (
-          <p className="px-5 py-4 text-fg2">
-            No campaigns yet. Start one below or join with a code from your DM.
-          </p>
-        ) : (
-          campaigns.map((c) => (
+        <section className="mt-8 overflow-hidden rounded-[14px] border border-line bg-card">
+          {campaigns === undefined ? (
+            <p className="px-5 py-4 text-fg3">Loading</p>
+          ) : campaigns.length === 0 ? (
+            <p className="px-5 py-4 text-fg2">
+              No campaigns yet. Start one below or join with a code from your
+              DM.
+            </p>
+          ) : (
+            campaigns.map((c) => (
+              <button
+                key={c._id}
+                onClick={() => onOpen(c._id)}
+                className="flex h-14 w-full items-center gap-3 border-b border-line px-5 text-left transition-colors last:border-b-0 hover:bg-raised"
+              >
+                <span className="flex-1 truncate text-[15px] font-medium">
+                  {c.name}
+                </span>
+                <span className="text-[13px] text-fg3">
+                  {c.role === "dm" ? "Dungeon Master" : "Player"}
+                </span>
+                <ChevronRight
+                  size={16}
+                  strokeWidth={1.5}
+                  className="text-fg3"
+                />
+              </button>
+            ))
+          )}
+        </section>
+
+        <div className="mt-8 grid gap-4 sm:grid-cols-2">
+          <form
+            className="flex flex-col gap-3 rounded-[14px] border border-line bg-card p-5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              run(create({ name }));
+            }}
+          >
+            <h2 className="font-medium">Run a new campaign</h2>
+            <Field label="Campaign name">
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Curse of the Hollow Crown"
+                required
+              />
+            </Field>
+            <Button type="submit" variant="primary">
+              Create as DM
+            </Button>
+          </form>
+          <form
+            className="flex flex-col gap-3 rounded-[14px] border border-line bg-card p-5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              run(join({ joinCode: code }));
+            }}
+          >
+            <h2 className="font-medium">Join a table</h2>
+            <Field label="Join code">
+              <input
+                value={code}
+                onChange={(e) => setCode(e.target.value.toUpperCase())}
+                placeholder="K7Q2XM"
+                maxLength={6}
+                className="tracking-[0.12em] uppercase tabular-nums"
+                required
+              />
+            </Field>
+            <Button type="submit">Join as player</Button>
+          </form>
+        </div>
+        {error && <p className="mt-4 text-[13px] text-neg">{error}</p>}
+
+        <h2 className="mt-12 font-medium">Rules reference</h2>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2">
+          {(
+            [
+              ["spells", BookOpen, "Spells", "Every spell, by level or class"],
+              [
+                "items",
+                Sword,
+                "Catalog",
+                "Weapons, armor, gear and magic items",
+              ],
+            ] as const
+          ).map(([k, Icon, title, sub]) => (
             <button
-              key={c._id}
-              onClick={() => onOpen(c._id)}
-              className="flex h-14 w-full items-center gap-3 border-b border-line px-5 text-left transition-colors last:border-b-0 hover:bg-raised"
+              key={k}
+              onClick={() => setBrowse(k)}
+              className="flex items-center gap-3 rounded-[14px] border border-line bg-card p-5 text-left transition-colors hover:bg-raised"
             >
-              <span className="flex-1 truncate text-[15px] font-medium">
-                {c.name}
-              </span>
-              <span className="text-[13px] text-fg3">
-                {c.role === "dm" ? "Dungeon Master" : "Player"}
+              <Icon size={18} strokeWidth={1.5} className="shrink-0 text-fg2" />
+              <span className="flex-1">
+                <span className="block font-medium">{title}</span>
+                <span className="block text-[13px] text-fg3">{sub}</span>
               </span>
               <ChevronRight size={16} strokeWidth={1.5} className="text-fg3" />
             </button>
-          ))
+          ))}
+        </div>
+        {browse === "items" && <Catalog onClose={() => setBrowse(null)} />}
+        {browse === "spells" && (
+          <SpellsDialog onClose={() => setBrowse(null)} />
         )}
-      </section>
-
-      <div className="mt-8 grid gap-4 sm:grid-cols-2">
-        <form
-          className="flex flex-col gap-3 rounded-[14px] border border-line bg-card p-5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            run(create({ name }));
-          }}
-        >
-          <h2 className="font-medium">Run a new campaign</h2>
-          <Field label="Campaign name">
-            <input
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Curse of the Hollow Crown"
-              required
-            />
-          </Field>
-          <Button type="submit" variant="primary">
-            Create as DM
-          </Button>
-        </form>
-        <form
-          className="flex flex-col gap-3 rounded-[14px] border border-line bg-card p-5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            run(join({ joinCode: code }));
-          }}
-        >
-          <h2 className="font-medium">Join a table</h2>
-          <Field label="Join code">
-            <input
-              value={code}
-              onChange={(e) => setCode(e.target.value.toUpperCase())}
-              placeholder="K7Q2XM"
-              maxLength={6}
-              className="tracking-[0.12em] uppercase tabular-nums"
-              required
-            />
-          </Field>
-          <Button type="submit">Join as player</Button>
-        </form>
-      </div>
-      {error && <p className="mt-4 text-[13px] text-neg">{error}</p>}
-
-      <h2 className="mt-12 font-medium">Roll dice</h2>
-      <div className="mt-3">
-        <HomeDice />
-      </div>
-
-      <h2 className="mt-12 font-medium">Rules reference</h2>
-      <div className="mt-3 grid gap-4 sm:grid-cols-2">
-        {(
-          [
-            ["spells", BookOpen, "Spells", "Every spell, by level or class"],
-            [
-              "items",
-              Sword,
-              "Catalog",
-              "Weapons, armor, gear and magic items",
-            ],
-          ] as const
-        ).map(([k, Icon, title, sub]) => (
+      </main>
+      {/* Beside the page on wide screens, like the table's sidebar; below it on narrow ones. */}
+      {/* Kept mounted while minimised so the roll history survives. */}
+      <aside
+        inert={!homeDice}
+        className={`fixed inset-y-0 right-0 z-40 w-full max-w-[26rem] overflow-y-auto border-l border-line bg-deep px-5 pt-6 pb-16 shadow-[0_12px_32px_rgba(0,0,0,0.5)] transition-transform duration-300 ease-out motion-reduce:transition-none xl:shadow-none ${homeDice ? "" : "translate-x-full"}`}
+      >
+        <div className="flex h-12 items-center justify-between">
+          <h2 className="font-medium">Roll dice</h2>
           <button
-            key={k}
-            onClick={() => setBrowse(k)}
-            className="flex items-center gap-3 rounded-[14px] border border-line bg-card p-5 text-left transition-colors hover:bg-raised"
+            aria-label="Minimise the dice roller"
+            title="Minimise"
+            onClick={() => setSettings({ homeDice: false })}
+            className="grid size-8 place-items-center rounded-[8px] text-fg2 hover:bg-raised hover:text-fg"
           >
-            <Icon size={18} strokeWidth={1.5} className="shrink-0 text-fg2" />
-            <span className="flex-1">
-              <span className="block font-medium">{title}</span>
-              <span className="block text-[13px] text-fg3">{sub}</span>
-            </span>
-            <ChevronRight size={16} strokeWidth={1.5} className="text-fg3" />
+            <PanelRightClose size={18} strokeWidth={1.5} />
           </button>
-        ))}
-      </div>
-      {browse === "items" && <Catalog onClose={() => setBrowse(null)} />}
-      {browse === "spells" && <SpellsDialog onClose={() => setBrowse(null)} />}
-    </main>
+        </div>
+        <HomeDice />
+      </aside>
+      <button
+        inert={homeDice}
+        onClick={() => setSettings({ homeDice: true })}
+        title="Open the dice roller"
+        className={`fixed top-5 right-6 z-30 flex h-14 items-center gap-3 rounded-full border border-line bg-card px-6 text-[16px] font-medium shadow-[0_8px_24px_rgba(0,0,0,0.4)] transition-[opacity,transform,background-color] duration-300 hover:bg-raised motion-reduce:transition-none ${homeDice ? "pointer-events-none translate-x-8 opacity-0" : ""}`}
+      >
+        <img src="/d20.svg" alt="" width={26} height={26} />
+        Roll dice
+      </button>
+    </div>
   );
 }
 

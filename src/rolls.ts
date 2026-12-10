@@ -55,7 +55,7 @@ export function notation(roll: Roll): string | null {
 }
 
 // Browsers may block audio until the viewer has interacted with the page; skipping then is fine.
-function play(src: string) {
+export function play(src: string) {
   const a = new Audio(src);
   a.volume = getSettings().volume;
   if (a.volume > 0) a.play().catch(() => {});

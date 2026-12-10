@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from "convex/react";
+import { Prose } from "./Prose";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, Plus, Search, X } from "lucide-react";
@@ -41,10 +42,7 @@ export function Catalog({
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState<string | null>(null);
-  const sheet = useQuery(
-    api.sheets.get,
-    campaignId ? { campaignId } : "skip",
-  );
+  const sheet = useQuery(api.sheets.get, campaignId ? { campaignId } : "skip");
   const save = useMutation(api.sheets.set);
 
   useEffect(() => {
@@ -254,9 +252,9 @@ function Details({
         </button>
       )}
       {e.desc && (
-        <p className="text-[13px] leading-relaxed whitespace-pre-wrap text-fg2">
-          {e.desc}
-        </p>
+        <div className="text-[13px] leading-relaxed whitespace-pre-wrap text-fg2">
+          <Prose text={e.desc} />
+        </div>
       )}
     </div>
   );
