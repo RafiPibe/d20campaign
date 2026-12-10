@@ -2,7 +2,7 @@ import { ConvexError, v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { requireMember } from "./access";
-import { hpRoll, roll, type Roll } from "./dice";
+import { abilityRoll, hpRoll, roll, type Roll } from "./dice";
 import { matchRecipient } from "./whisper";
 import { sheetRolls } from "./sheetRolls";
 
@@ -41,6 +41,7 @@ export const list = query({
 // Chat commands:
 //   /r 1d20+5   roll for everyone          /gr 1d20   GM roll, only the DM sees the result
 //   /sr 1d20    secret roll, only you see it   /hpr fighter+2   HP roll with that class's hit die
+//   /asr     ability score: 4d6, lowest die dropped
 //   /w Name text   whisper to that player (only you two see it)   /w text   whisper to the DM
 export const send = mutation({
   args: { campaignId: v.id("campaigns"), body: v.string() },
@@ -49,7 +50,7 @@ export const send = mutation({
     const input = body.trim().slice(0, 1000);
     if (!input) return;
     const [, cmd, rest = ""] =
-      input.match(/^\/(r|roll|gr|gmroll|sr|w)\b\s*(.*)$/is) ?? [];
+      input.match(/^\/(r|roll|gr|gmroll|sr|hpr|asr|w)\b\s*(.*)$/is) ?? [];
     const base = {
       campaignId,
       userId: me.userId,
@@ -96,6 +97,13 @@ export const send = mutation({
           toName: hit.member.name,
         });
       }
+    } else if (cmd.toLowerCase() === "asr") {
+      await ctx.db.insert("messages", {
+        ...base,
+        text: "Ability score",
+        roll: abilityRoll(),
+        toDm: false,
+      });
     } else if (cmd.toLowerCase() === "hpr") {
       const hp = hpRoll(rest);
       if (!hp)

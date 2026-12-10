@@ -1,4 +1,5 @@
 import { useMutation, useQuery } from "convex/react";
+import { Prose } from "./Prose";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { ChevronDown, Minus, Pencil, Plus, Trash2 } from "lucide-react";
 import { api } from "../convex/_generated/api";
@@ -760,7 +761,7 @@ function SpellCard({ i, onEdit }: { i: number; onEdit: () => void }) {
           title={more ? "Show less" : "Show all"}
           className={`text-left text-[12px] leading-snug whitespace-pre-wrap text-fg2 ${more ? "" : "line-clamp-3"}`}
         >
-          {text}
+          <Prose text={text} />
         </button>
       )}
     </article>

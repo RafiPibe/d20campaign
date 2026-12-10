@@ -63,8 +63,27 @@ export const HIT_DICE: Record<string, number> = {
 
 // "fighter+2" → 1d10+2 labelled "Fighter HP"; null for an unknown class or bad modifier.
 export function hpRoll(rest: string): { roll: Roll; label: string } | null {
-  const [, cls, mod = ""] = rest.trim().match(/^([a-z]+)\s*([+-]\s*\d+)?$/i) ?? [];
+  const [, cls, mod = ""] =
+    rest.trim().match(/^([a-z]+)\s*([+-]\s*\d+)?$/i) ?? [];
   const sides = cls && HIT_DICE[cls.toLowerCase()];
   const r = sides ? roll(`1d${sides}${mod.replace(/\s/g, "")}`) : null;
-  return r && { roll: r, label: `${cls[0].toUpperCase()}${cls.slice(1).toLowerCase()} HP` };
+  return (
+    r && {
+      roll: r,
+      label: `${cls[0].toUpperCase()}${cls.slice(1).toLowerCase()} HP`,
+    }
+  );
+}
+
+// "/asr": an ability score, 4d6 with the lowest die dropped (shown as a minus).
+export function abilityRoll(rand: () => number = Math.random): Roll {
+  const results = Array.from({ length: 4 }, () => 1 + Math.floor(rand() * 6));
+  const low = Math.min(...results);
+  const sum = results.reduce((a, b) => a + b, 0);
+  return {
+    expr: "4d6 drop lowest",
+    dice: [{ sides: 6, results, sign: 1 }],
+    modifier: -low,
+    total: sum - low,
+  };
 }

@@ -4,7 +4,7 @@ import { EyeOff, X } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 import { errorText } from "./errors";
-import { suggest } from "./suggest";
+import { suggest, type Suggestion } from "./suggest";
 import { rollOptions } from "../convex/sheetRolls";
 import { HIT_DICE } from "../convex/dice";
 import { useSettings } from "./settings";
@@ -38,21 +38,13 @@ export function Chat({
     campaign?.members
       .filter((m) => m.userId !== campaign.me.userId)
       .map((m) => m.name) ?? [];
-  const [active, setActive] = useState(0);
-  const [dismissed, setDismissed] = useState(false);
   const sheet = useQuery(api.sheets.get, { campaignId });
-  const options = dismissed
-    ? []
-    : suggest(
-        body,
-        names,
-        campaign?.me.role === "dm",
-        sheet ? rollOptions(sheet) : [],
-      );
-  const pick = (value: string) => {
-    setBody(value);
-    setActive(0);
-  };
+  const options = suggest(
+    body,
+    names,
+    campaign?.me.role === "dm",
+    sheet ? rollOptions(sheet) : [],
+  );
   const scroller = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -140,97 +132,44 @@ export function Chat({
             </button>
           ))}
         </div>
-        <form
-          className="relative"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (options.length) pick(options[active % options.length].value);
-            else submit(body);
-          }}
-        >
-          {options.length > 0 && (
-            <ul
-              id="chat-suggestions"
-              role="listbox"
-              aria-label="Suggestions"
-              className="absolute right-0 bottom-full left-0 mb-1 overflow-hidden rounded-[10px] border border-line bg-card p-1 shadow-[0_8px_24px_rgba(0,0,0,0.4)]"
-            >
-              {options.map((o, i) => (
-                <li
-                  key={o.value}
-                  id={`chat-suggestion-${i}`}
-                  role="option"
-                  aria-selected={i === active % options.length}
-                  // mousedown, not click, so the input keeps focus
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    pick(o.value);
-                  }}
-                  className={`flex h-8 cursor-pointer items-center gap-3 rounded-[6px] px-2 text-[13px] ${i === active % options.length ? "bg-raised text-fg" : "text-fg2"}`}
-                >
-                  <span className="font-medium">{o.label}</span>
-                  <span className="text-[12px] text-fg3">{o.hint}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <input
-            value={body}
-            onChange={(e) => {
-              setBody(e.target.value);
-              setActive(0);
-              setDismissed(false);
-            }}
-            onKeyDown={(e) => {
-              if (!options.length) return;
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                e.preventDefault();
-                setActive(
-                  (a) =>
-                    (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) %
-                    options.length,
-                );
-              } else if (e.key === "Tab") {
-                e.preventDefault();
-                pick(options[active % options.length].value);
-              } else if (e.key === "Escape") {
-                setDismissed(true);
-              }
-            }}
-            placeholder="Message or /r 1d20+3"
-            aria-label="Chat message"
-            role="combobox"
-            aria-expanded={options.length > 0}
-            aria-controls="chat-suggestions"
-            aria-autocomplete="list"
-            aria-activedescendant={
-              options.length
-                ? `chat-suggestion-${active % options.length}`
-                : undefined
-            }
-            autoComplete="off"
-            className="h-10 w-full rounded-[10px] border border-line bg-raised px-3 text-fg outline-none transition-colors placeholder:text-fg3 focus:border-accent"
-          />
-        </form>
+        <SuggestInput
+          value={body}
+          onChange={setBody}
+          options={options}
+          onSubmit={() => submit(body)}
+          placeholder="Message or /r 1d20+3"
+          label="Chat message"
+        />
         {error ? (
           <p className="mt-2 text-[12px] text-neg">{error}</p>
         ) : (
           <p className="mt-2 text-[12px] leading-4 text-fg3">
-            <Kbd tip="Roll for everyone: /r 1d20+3, or a skill, weapon or spell from your sheet">/r</Kbd> roll{" "}
+            <Kbd tip="Roll for everyone: /r 1d20+3, or a skill, weapon or spell from your sheet">
+              /r
+            </Kbd>{" "}
+            roll{" "}
             {campaign?.me.role === "dm" && (
               <>
-                <Kbd tip="GM roll: only the DM sees the result">/gr</Kbd> GM roll{" "}
+                <Kbd tip="GM roll: only the DM sees the result">/gr</Kbd> GM
+                roll{" "}
               </>
             )}
             <Kbd tip="Secret roll: only you see it">/sr</Kbd> secret{" "}
-            <Kbd tip={HP_TIP}>/hpr class</Kbd> HP{" "}
-            <Kbd tip="Whisper to a player, or to the DM with no name">/w name</Kbd> whisper
+            <Kbd tip={HP_TIP}>/hpr class</Kbd> HP <Kbd tip={AS_TIP}>/asr</Kbd>{" "}
+            ability{" "}
+            <Kbd tip="Whisper to a player, or to the DM with no name">
+              /w name
+            </Kbd>{" "}
+            whisper
           </p>
         )}
       </div>
     </>
   );
 }
+
+export const AS_TIP =
+  "Roll an ability score: 4d6, and the lowest die is dropped (shown as the minus)";
 
 // "Barbarian d12 · Fighter d10 · …", shown on hover over /hpr.
 export const HP_TIP =
@@ -239,7 +178,112 @@ export const HP_TIP =
     .map(([c, d]) => `${c[0].toUpperCase()}${c.slice(1)} d${d}`)
     .join(" · ");
 
-function Kbd({ children, tip }: { children: React.ReactNode; tip?: string }) {
+// Text box with the chat's autocomplete: arrows move, Tab or Enter picks, Escape hides.
+export function SuggestInput({
+  value: body,
+  onChange,
+  options: all,
+  onSubmit,
+  placeholder,
+  label,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  options: Suggestion[];
+  onSubmit: () => void;
+  placeholder: string;
+  label: string;
+}) {
+  const [active, setActive] = useState(0);
+  const [dismissed, setDismissed] = useState(false);
+  const options = dismissed ? [] : all;
+  const pick = (value: string) => {
+    onChange(value);
+    setActive(0);
+  };
+  return (
+    <form
+      className="relative"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (options.length) pick(options[active % options.length].value);
+        else onSubmit();
+      }}
+    >
+      {options.length > 0 && (
+        <ul
+          id="chat-suggestions"
+          role="listbox"
+          aria-label="Suggestions"
+          className="absolute right-0 bottom-full left-0 z-30 mb-1 overflow-hidden rounded-[10px] border border-line bg-card p-1 shadow-[0_8px_24px_rgba(0,0,0,0.4)]"
+        >
+          {options.map((o, i) => (
+            <li
+              key={o.value}
+              id={`chat-suggestion-${i}`}
+              role="option"
+              aria-selected={i === active % options.length}
+              // mousedown, not click, so the input keeps focus
+              onMouseDown={(e) => {
+                e.preventDefault();
+                pick(o.value);
+              }}
+              className={`flex h-8 cursor-pointer items-center gap-3 rounded-[6px] px-2 text-[13px] ${i === active % options.length ? "bg-raised text-fg" : "text-fg2"}`}
+            >
+              <span className="font-medium">{o.label}</span>
+              <span className="text-[12px] text-fg3">{o.hint}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <input
+        value={body}
+        onChange={(e) => {
+          onChange(e.target.value);
+          setActive(0);
+          setDismissed(false);
+        }}
+        onKeyDown={(e) => {
+          if (!options.length) return;
+          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+            e.preventDefault();
+            setActive(
+              (a) =>
+                (a + (e.key === "ArrowDown" ? 1 : options.length - 1)) %
+                options.length,
+            );
+          } else if (e.key === "Tab") {
+            e.preventDefault();
+            pick(options[active % options.length].value);
+          } else if (e.key === "Escape") {
+            setDismissed(true);
+          }
+        }}
+        placeholder={placeholder}
+        aria-label={label}
+        role="combobox"
+        aria-expanded={options.length > 0}
+        aria-controls="chat-suggestions"
+        aria-autocomplete="list"
+        aria-activedescendant={
+          options.length
+            ? `chat-suggestion-${active % options.length}`
+            : undefined
+        }
+        autoComplete="off"
+        className="h-10 w-full rounded-[10px] border border-line bg-raised px-3 text-fg outline-none transition-colors placeholder:text-fg3 focus:border-accent"
+      />
+    </form>
+  );
+}
+
+export function Kbd({
+  children,
+  tip,
+}: {
+  children: React.ReactNode;
+  tip?: string;
+}) {
   return (
     <kbd
       title={tip}
@@ -361,10 +405,10 @@ export function RollCard({
 const D20_PATH =
   "M16 2 28 9v14l-12 7-12-7V9z M16 8l8 14H8z M16 2v6 M4 9l12-1 12 1 M4 9l4 13 M28 9l-4 13 M4 23l4-1 M28 23l-4-1 M16 30l-8-8 M16 30l8-8";
 
-// Signature detail: every rolled number sits on a d20 line drawing; any die's top face glows green, a d20's 1 red.
+// Signature detail: every rolled number sits on a d20 line drawing; any die's top face glows green, a 1 red.
 function DieFace({ sides, value }: { sides: number; value: number }) {
   const max = value === sides;
-  const fumble = sides === 20 && value === 1;
+  const fumble = value === 1;
   const nat = max || fumble;
   const tone = max ? "text-pos" : fumble ? "text-neg" : "text-fg";
   return (
