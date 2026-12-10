@@ -16,6 +16,7 @@ import {
 import { Component, useEffect, useState, type ReactNode } from "react";
 import {
   BookOpen,
+  Calculator,
   ChevronRight,
   LogOut,
   PanelRightClose,
@@ -28,6 +29,7 @@ import { Table } from "./Table";
 import { Catalog } from "./CatalogPanel";
 import { SpellSearch } from "./SpellSearch";
 import { HomeDice } from "./HomeDice";
+import { PointBuy } from "./PointBuy";
 import { Button, Field, Logo } from "./ui";
 import { errorText } from "./errors";
 import { setSettings, useSettings } from "./settings";
@@ -345,7 +347,9 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [browse, setBrowse] = useState<"spells" | "items" | null>(null);
+  const [browse, setBrowse] = useState<"spells" | "items" | "pointbuy" | null>(
+    null,
+  );
   const { homeDice } = useSettings();
 
   const run = (p: Promise<Id<"campaigns">>) => {
@@ -359,10 +363,7 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
       className={`transition-[padding] duration-300 motion-reduce:transition-none ${homeDice ? "xl:pr-[26rem]" : ""}`}
     >
       <main className="mx-auto w-full max-w-180 px-4 pt-6 pb-16 sm:px-8">
-        <header
-          // Room for the fixed Roll dice button when the page is narrow.
-          className={`flex h-12 items-center justify-between ${homeDice ? "" : "max-lg:pr-44"}`}
-        >
+        <header className="flex h-12 items-center justify-between">
           <Logo />
           <Button onClick={() => void signOut()}>
             <LogOut size={16} strokeWidth={1.5} />
@@ -449,6 +450,47 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
         </div>
         {error && <p className="mt-4 text-[13px] text-neg">{error}</p>}
 
+        <h2 className="mt-12 font-medium">Tools</h2>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2">
+          <button
+            onClick={() => setSettings({ homeDice: !homeDice })}
+            aria-expanded={homeDice}
+            className="flex items-center gap-3 rounded-[14px] border border-line bg-card p-5 text-left transition-colors hover:bg-raised"
+          >
+            <img
+              src="/d20.svg"
+              alt=""
+              width={22}
+              height={22}
+              className="shrink-0"
+            />
+            <span className="flex-1">
+              <span className="block font-medium">Roll dice</span>
+              <span className="block text-[13px] text-fg3">
+                3D dice, hit points and ability scores
+              </span>
+            </span>
+            <ChevronRight size={16} strokeWidth={1.5} className="text-fg3" />
+          </button>
+          <button
+            onClick={() => setBrowse("pointbuy")}
+            className="flex items-center gap-3 rounded-[14px] border border-line bg-card p-5 text-left transition-colors hover:bg-raised"
+          >
+            <Calculator
+              size={18}
+              strokeWidth={1.5}
+              className="shrink-0 text-fg2"
+            />
+            <span className="flex-1">
+              <span className="block font-medium">Point buy</span>
+              <span className="block text-[13px] text-fg3">
+                Spend 27 points on ability scores
+              </span>
+            </span>
+            <ChevronRight size={16} strokeWidth={1.5} className="text-fg3" />
+          </button>
+        </div>
+
         <h2 className="mt-12 font-medium">Rules reference</h2>
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
           {(
@@ -478,7 +520,15 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
         </div>
         {browse === "items" && <Catalog onClose={() => setBrowse(null)} />}
         {browse === "spells" && (
-          <SpellsDialog onClose={() => setBrowse(null)} />
+          <Dialog label="Spells" onClose={() => setBrowse(null)}>
+            <SpellSearch />
+          </Dialog>
+        )}
+        {browse === "pointbuy" && (
+          <Dialog label="Point buy" onClose={() => setBrowse(null)}>
+            <h2 className="mb-1 font-medium">Point buy</h2>
+            <PointBuy />
+          </Dialog>
         )}
       </main>
       {/* Beside the page on wide screens, like the table's sidebar; below it on narrow ones. */}
@@ -500,21 +550,20 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
         </div>
         <HomeDice />
       </aside>
-      <button
-        inert={homeDice}
-        onClick={() => setSettings({ homeDice: true })}
-        title="Open the dice roller"
-        className={`fixed top-5 right-6 z-30 flex h-14 items-center gap-3 rounded-full border border-line bg-card px-6 text-[16px] font-medium shadow-[0_8px_24px_rgba(0,0,0,0.4)] transition-[opacity,transform,background-color] duration-300 hover:bg-raised motion-reduce:transition-none ${homeDice ? "pointer-events-none translate-x-8 opacity-0" : ""}`}
-      >
-        <img src="/d20.svg" alt="" width={26} height={26} />
-        Roll dice
-      </button>
     </div>
   );
 }
 
-// SpellSearch is a sidebar panel at the table; on the homepage it opens in a dialog.
-function SpellsDialog({ onClose }: { onClose: () => void }) {
+// SpellSearch is a sidebar panel at the table; on the homepage it opens in a dialog, as does point buy.
+function Dialog({
+  label,
+  onClose,
+  children,
+}: {
+  label: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     addEventListener("keydown", onKey);
@@ -527,8 +576,8 @@ function SpellsDialog({ onClose }: { onClose: () => void }) {
     >
       <div
         role="dialog"
-        aria-label="Spells"
-        className="relative w-full max-w-md rounded-[14px] border border-line bg-card p-4 shadow-[0_12px_32px_rgba(0,0,0,0.5)]"
+        aria-label={label}
+        className="relative max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-[14px] border border-line bg-card p-4 shadow-[0_12px_32px_rgba(0,0,0,0.5)]"
       >
         <button
           aria-label="Close"
@@ -537,7 +586,7 @@ function SpellsDialog({ onClose }: { onClose: () => void }) {
         >
           <X size={16} strokeWidth={1.5} />
         </button>
-        <SpellSearch />
+        {children}
       </div>
     </div>
   );
