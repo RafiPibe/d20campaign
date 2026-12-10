@@ -20,6 +20,7 @@ import type { Id } from "../convex/_generated/dataModel";
 import { Table } from "./Table";
 import { Catalog } from "./CatalogPanel";
 import { SpellSearch } from "./SpellSearch";
+import { HomeDice } from "./HomeDice";
 import { Button, Field, Logo } from "./ui";
 import { errorText } from "./errors";
 import { useSettings } from "./settings";
@@ -427,6 +428,11 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
         </form>
       </div>
       {error && <p className="mt-4 text-[13px] text-neg">{error}</p>}
+
+      <h2 className="mt-12 font-medium">Roll dice</h2>
+      <div className="mt-3">
+        <HomeDice />
+      </div>
 
       <h2 className="mt-12 font-medium">Rules reference</h2>
       <div className="mt-3 grid gap-4 sm:grid-cols-2">
