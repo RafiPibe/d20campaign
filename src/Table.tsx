@@ -675,7 +675,7 @@ export function Table({
               [
                 ["chat", "Chat", MessageSquare],
                 ["characters", "Characters", Users],
-                ["sheet", "Sheet", ScrollText],
+                ["sheet", "Zheet", ScrollText],
                 ["settings", "Settings", SettingsIcon],
               ] as const
             ).map(([id, label, Icon]) => (
