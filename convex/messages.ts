@@ -2,7 +2,14 @@ import { ConvexError, v } from "convex/values";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { requireMember } from "./access";
-import { abilityRoll, hpRoll, roll, type Roll } from "./dice";
+import {
+  abilityRoll,
+  hpRoll,
+  roll,
+  splitAdvantage,
+  withAdvantage,
+  type Roll,
+} from "./dice";
 import { matchRecipient } from "./whisper";
 import { sheetRolls } from "./sheetRolls";
 
@@ -117,9 +124,11 @@ export const send = mutation({
         toDm: false,
       });
     } else {
+      // "adv" / "dis" at the end rolls the d20 twice: "/r stealth adv", "/r 1d20+3 dis".
+      const { text: what, keep } = splitAdvantage(rest);
       // Label after the dice is optional: "/r 1d20+3 stealth"
       const [, expr, label = ""] =
-        rest.match(/^([\dd+\-\s]+?)(?:\s+([^\d+\-\s].*))?$/i) ?? [];
+        what.match(/^([\dd+\-\s]+?)(?:\s+([^\d+\-\s].*))?$/i) ?? [];
       const result = expr ? roll(expr) : null;
       // Not dice: maybe a weapon or spell on my sheet ("/r Flail").
       const rolls: { roll: Roll; label: string }[] = [];
@@ -132,7 +141,7 @@ export const send = mutation({
             q.eq("campaignId", campaignId).eq("userId", me.userId),
           )
           .unique();
-        for (const p of (sheet && sheetRolls(sheet.data, rest)) ?? []) {
+        for (const p of (sheet && sheetRolls(sheet.data, what)) ?? []) {
           // A weapon's damage waits: chat offers it after the attack lands.
           if (p.later) damage = { cmd, expr: p.expr, label: p.label };
           else {
@@ -145,6 +154,7 @@ export const send = mutation({
         throw new ConvexError(
           `Can't roll "${rest}". Try /r 1d20+3, or a skill, weapon or spell from your sheet`,
         );
+      if (keep) for (const r of rolls) r.roll = withAdvantage(r.roll, keep);
       const c = cmd.toLowerCase();
       for (const r of rolls)
         await ctx.db.insert("messages", {

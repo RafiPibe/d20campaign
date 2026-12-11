@@ -5,7 +5,8 @@ import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { setSettings, useSettings } from "./settings";
 import { TokenDisc } from "./TokenFrame";
-import { Button } from "./ui";
+import { Button, D20Icon } from "./ui";
+import { errorText } from "./errors";
 
 /** Turn order window: everyone sees it while it's open; the DM moves it along. */
 export function TurnOrder({
@@ -22,6 +23,7 @@ export function TurnOrder({
   const remove = useMutation(api.turns.remove);
   const next = useMutation(api.turns.next);
   const end = useMutation(api.turns.end);
+  const rollAll = useMutation(api.turns.rollAll);
   const { turnPos: saved, turnMin: min } = useSettings();
   const [dragPos, setDragPos] = useState<{ x: number; y: number } | null>(null);
   const pos = dragPos ?? saved;
@@ -199,6 +201,30 @@ export function TurnOrder({
               );
             })}
           </ol>
+        )}
+        {!min && (
+          <Button
+            size="sm"
+            className="mt-2"
+            // A player not in the order yet can roll: rolling adds them.
+            disabled={
+              !turns.rows.some((r) => r.canEdit && r.value === null) &&
+              (isDm || turns.rows.some((r) => r.canEdit))
+            }
+            title={
+              !isDm
+                ? "Rolls your initiative with your sheet's bonus, and adds you if you're not in the order yet"
+                : turns.rows.length
+                  ? "Rolls for every row without a number. Characters linked to a sheet add their initiative"
+                  : "Add turns first: right-click a token, Add turn"
+            }
+            onClick={() =>
+              void rollAll({ campaignId }).catch((e) => alert(errorText(e)))
+            }
+          >
+            <D20Icon size={16} />
+            Roll initiative
+          </Button>
         )}
         {isDm && !min && turns.rows.length > 1 && (
           <Button

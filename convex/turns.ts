@@ -3,6 +3,8 @@ import { mutation, query, type MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { requireMember } from "./access";
 import { turnOrder } from "./turnOrder";
+import { roll } from "./dice";
+import { sheetRolls } from "./sheetRolls";
 
 const MAX_TURNS = 100;
 
@@ -90,10 +92,126 @@ export const add = mutation({
     if (existing) return existing._id;
     if (rows.length >= MAX_TURNS)
       throw new ConvexError(`The turn order holds ${MAX_TURNS} entries`);
+    const name = character?.name ?? token.name;
+    // A character linked to a sheet rolls its initiative right away.
     return await ctx.db.insert("turns", {
       campaignId: token.campaignId,
       tokenId,
-      name: character?.name ?? token.name,
+      name,
+      value: character?.sheetId
+        ? await rollInitiative(
+            ctx,
+            me,
+            name,
+            await linkedSheet(ctx, token),
+            token.hidden,
+          )
+        : undefined,
+      userId: me.userId,
+    });
+  },
+});
+
+// The sheet a token rolls initiative from: its character's linked sheet.
+async function linkedSheet(ctx: MutationCtx, token: Doc<"tokens"> | null) {
+  const character = token?.characterId
+    ? await ctx.db.get("characters", token.characterId)
+    : null;
+  const sheet = character?.sheetId
+    ? await ctx.db.get("sheets", character.sheetId)
+    : null;
+  return sheet?.data ?? null;
+}
+
+// Rolls initiative and posts it in chat: 1d20 + the sheet's modifier, or a plain 1d20.
+async function rollInitiative(
+  ctx: MutationCtx,
+  me: Doc<"members">,
+  name: string,
+  data: Doc<"sheets">["data"] | null,
+  hidden: boolean, // a GM-layer token's roll stays with the DM
+) {
+  const expr = (data && sheetRolls(data, "initiative")?.[0]?.expr) || "1d20";
+  const rolled = roll(expr)!;
+  await ctx.db.insert("messages", {
+    campaignId: me.campaignId,
+    userId: me.userId,
+    name: me.name,
+    color: me.color,
+    text: `${name} initiative`,
+    roll: rolled,
+    toDm: hidden,
+  });
+  return rolled.total;
+}
+
+// Roll initiative button: every row I may change that has no number yet. Linked characters
+// add their sheet's initiative; a player's unlinked rows use their own sheet; the rest roll 1d20.
+// A player with no row yet joins: with a token they control on the players' scene if there is
+// one, else by name only.
+export const rollAll = mutation({
+  args: { campaignId: v.id("campaigns") },
+  handler: async (ctx, { campaignId }) => {
+    const me = await requireMember(ctx, campaignId);
+    const campaign = (await ctx.db.get("campaigns", campaignId))!;
+    const isDm = me.role === "dm";
+    if (!isDm && !campaign.turnsOpen)
+      throw new ConvexError("The DM hasn't started the turn order");
+    const mySheet = isDm
+      ? null
+      : ((
+          await ctx.db
+            .query("sheets")
+            .withIndex("by_campaignId_and_userId", (q) =>
+              q.eq("campaignId", campaignId).eq("userId", me.userId),
+            )
+            .unique()
+        )?.data ?? null);
+    const rows = await rowsOf(ctx, campaignId);
+    const mine = rows.filter((r) => isDm || r.userId === me.userId);
+    for (const r of mine) {
+      if (r.value !== undefined) continue;
+      const token = r.tokenId ? await ctx.db.get("tokens", r.tokenId) : null;
+      const data = (await linkedSheet(ctx, token)) ?? mySheet;
+      const value = await rollInitiative(
+        ctx,
+        me,
+        r.name,
+        data,
+        !!token?.hidden,
+      );
+      await ctx.db.patch("turns", r._id, { value });
+    }
+    if (isDm || mine.length) return;
+    if (rows.length >= MAX_TURNS)
+      throw new ConvexError(`The turn order holds ${MAX_TURNS} entries`);
+    let token: Doc<"tokens"> | null = null;
+    let character: Doc<"characters"> | null = null;
+    if (campaign.playerStageId) {
+      const onStage = await ctx.db
+        .query("tokens")
+        .withIndex("by_stageId", (q) => q.eq("stageId", campaign.playerStageId))
+        .take(500);
+      for (const t of onStage) {
+        if (t.hidden || rows.some((r) => r.tokenId === t._id)) continue;
+        const c = t.characterId
+          ? await ctx.db.get("characters", t.characterId)
+          : null;
+        if (t.ownerId === me.userId || c?.controllers.includes(me.userId)) {
+          token = t;
+          character = c;
+          break;
+        }
+      }
+    }
+    const sheetName = typeof mySheet?.name === "string" ? mySheet.name : "";
+    const name = character?.name ?? token?.name ?? (sheetName || me.name);
+    const data = (await linkedSheet(ctx, token)) ?? mySheet;
+    await ctx.db.insert("turns", {
+      campaignId,
+      tokenId: token?._id,
+      name,
+      value: await rollInitiative(ctx, me, name, data, false),
       userId: me.userId,
     });
   },

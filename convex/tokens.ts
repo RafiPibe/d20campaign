@@ -3,6 +3,7 @@ import { mutation, query } from "./_generated/server";
 import { requireMember, requireStage, stageAccess } from "./access";
 import { recorder } from "./history";
 import { forViewer } from "./characters";
+import { hpOf, linkedBars, writeHp } from "./sheets";
 
 export const list = query({
   args: { stageId: v.id("stages") },
@@ -19,9 +20,10 @@ export const list = query({
     // Character tokens take their live name, picture and controllers from the character.
     return await Promise.all(
       visible.map(async (t) => {
-        const c = t.characterId
-          ? await ctx.db.get("characters", t.characterId)
-          : null;
+        const c = await linkedBars(
+          ctx,
+          t.characterId ? await ctx.db.get("characters", t.characterId) : null,
+        );
         return {
           ...t,
           name: c?.name ?? t.name,
@@ -299,13 +301,22 @@ export const adjustBar = mutation({
       if (!token.characterId || done.has(token.characterId)) continue;
       done.add(token.characterId);
       const c = await ctx.db.get("characters", token.characterId);
-      const b = c?.bars?.[bar];
+      // A linked character's HP comes from, and goes back to, its sheet.
+      const sheet =
+        bar === 2 && c?.sheetId ? await ctx.db.get("sheets", c.sheetId) : null;
+      const b = sheet
+        ? { ...c?.bars?.[2], ...hpOf(sheet.data) }
+        : c?.bars?.[bar];
       // No max = bar not in use; players can't change a bar they aren't shown.
       if (!c || !b?.max || (b.gmOnly && me.role !== "dm")) continue;
       // Temp HP soaks damage first; healing never adds to it.
       const soak = delta < 0 ? Math.min(b.temp ?? 0, -delta) : 0;
       const temp = b.temp === undefined ? undefined : b.temp - soak;
       const value = Math.max(0, Math.min(b.max, (b.value ?? 0) + delta + soak));
+      if (sheet) {
+        await writeHp(ctx, sheet._id, { value, max: b.max, temp });
+        continue;
+      }
       await ctx.db.patch("characters", c._id, {
         bars: c.bars!.map((x, i) =>
           i === bar ? { ...x, value, temp: temp || undefined } : x,

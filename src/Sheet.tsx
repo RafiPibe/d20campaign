@@ -48,57 +48,101 @@ export function Sheet({
   members: Member[];
 }) {
   const players = members.filter((m) => m.role === "player");
-  const [picked, setPicked] = useState<Id<"users"> | null>(null);
-  const userId = isDm ? (picked ?? players[0]?.userId) : undefined;
+  const names = useQuery(api.sheets.names, isDm ? { campaignId } : "skip");
+  const npcs = names?.filter((n) => !n.userId) ?? [];
+  // The DM picks a player (by user id) or one of their NPC sheets (by sheet id).
+  const [picked, setPicked] = useState<string | null>(null);
+  const pick = isDm
+    ? ((picked &&
+        [...players.map((p) => p.userId), ...npcs.map((n) => n.sheetId)].find(
+          (id) => id === picked,
+        )) ??
+      players[0]?.userId ??
+      npcs[0]?.sheetId)
+    : undefined;
+  const npc = npcs.find((n) => n.sheetId === pick);
+  const who = npc
+    ? { sheetId: npc.sheetId }
+    : { userId: pick as Id<"users"> | undefined };
   const [tab, setTab] = useState<"main" | "spells" | "gear" | "story">("main");
   const data = useQuery(
     api.sheets.get,
-    isDm && !userId ? "skip" : { campaignId, userId },
+    isDm && !pick ? "skip" : { campaignId, ...who },
   );
   const save = useMutation(api.sheets.set);
   const remove = useMutation(api.sheets.remove);
-  const names = useQuery(api.sheets.names, isDm ? { campaignId } : "skip");
+  const createNpc = useMutation(api.sheets.createNpc);
   const send = useMutation(api.messages.send);
   const [error, setError] = useState<string | null>(null);
   const fail = (e: unknown) => setError(errorText(e));
-
-  if (isDm && !players.length)
-    return (
-      <p className="p-4 text-[13px] text-fg3">
-        No players have joined yet. Each player gets a sheet here
-      </p>
-    );
+  const newNpc = () => {
+    setError(null);
+    void createNpc({ campaignId, name: "New NPC" }).then(setPicked, fail);
+  };
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 flex-col gap-2 border-b border-line p-2">
         <div className="flex items-center gap-2">
           {isDm ? (
-            <select
-              aria-label="Player"
-              value={userId}
-              onChange={(e) => setPicked(e.target.value as Id<"users">)}
-              className={`${input} flex-1`}
-            >
-              {players.map((p) => (
-                <option key={p.userId} value={p.userId}>
-                  {p.name}
-                  {names?.[p.userId] ? ` - ${names[p.userId]}` : ""}
-                </option>
-              ))}
-            </select>
+            <>
+              <select
+                aria-label="Sheet"
+                value={pick}
+                disabled={!pick}
+                onChange={(e) => setPicked(e.target.value)}
+                className={`${input} flex-1`}
+              >
+                {!pick && <option>No sheets yet</option>}
+                {players.length > 0 && (
+                  <optgroup label="Players">
+                    {players.map((p) => {
+                      const name = names?.find(
+                        (n) => n.userId === p.userId,
+                      )?.name;
+                      return (
+                        <option key={p.userId} value={p.userId}>
+                          {p.name}
+                          {name ? ` - ${name}` : ""}
+                        </option>
+                      );
+                    })}
+                  </optgroup>
+                )}
+                {npcs.length > 0 && (
+                  <optgroup label="NPCs and enemies">
+                    {npcs.map((n) => (
+                      <option key={n.sheetId} value={n.sheetId}>
+                        {n.name || "Unnamed NPC"}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+              <button
+                onClick={newNpc}
+                title="New NPC or enemy sheet"
+                aria-label="New NPC sheet"
+                className="grid size-8 shrink-0 place-items-center rounded-[8px] text-fg2 hover:bg-raised hover:text-fg"
+              >
+                <Plus size={16} strokeWidth={1.5} />
+              </button>
+            </>
           ) : (
             <span className="flex-1 px-1 text-[13px] text-fg2">My sheet</span>
           )}
           <button
-            disabled={!data || !Object.keys(data).length}
+            disabled={!data || (!npc && !Object.keys(data).length)}
             onClick={() => {
-              const whose = isDm
-                ? `${players.find((p) => p.userId === userId)?.name}'s sheet`
-                : "your sheet";
+              const whose = npc
+                ? `the sheet ${npc.name || "Unnamed NPC"}`
+                : isDm
+                  ? `${players.find((p) => p.userId === pick)?.name}'s sheet`
+                  : "your sheet";
               if (!confirm(`Delete ${whose}? Everything on it is wiped`))
                 return;
               setError(null);
-              void remove({ campaignId, userId }).catch(fail);
+              setPicked(null);
+              void remove({ campaignId, ...who }).catch(fail);
             }}
             title="Delete this sheet"
             className="flex h-8 items-center gap-1.5 rounded-[8px] px-2 text-[12px] text-neg hover:bg-neg/10 disabled:text-fg3 disabled:opacity-50 disabled:hover:bg-transparent"
@@ -135,13 +179,13 @@ export function Sheet({
             data,
             set: (key, value) => {
               setError(null);
-              void save({ campaignId, userId, values: { [key]: value } }).catch(
+              void save({ campaignId, ...who, values: { [key]: value } }).catch(
                 fail,
               );
             },
             setMany: (values) => {
               setError(null);
-              void save({ campaignId, userId, values }).catch(fail);
+              void save({ campaignId, ...who, values }).catch(fail);
             },
             roll: (expr, label) => {
               setError(null);
@@ -153,7 +197,7 @@ export function Sheet({
         >
           {/* Keyed by player so nothing typed for one shows on another's sheet. */}
           <div
-            key={userId ?? "me"}
+            key={pick ?? "me"}
             className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3"
           >
             {tab === "main" && <Main />}
@@ -311,7 +355,7 @@ function RollRow({
 }
 
 function Main() {
-  const { data, set, mod, prof, roll } = useSheet();
+  const { data, set, mod, prof, init, roll } = useSheet();
   return (
     <>
       <Section title="Character">
@@ -344,11 +388,11 @@ function Main() {
           </Labeled>
           <Labeled label="Initiative">
             <button
-              onClick={() => roll(`1d20${signed(mod("dex"))}`, "Initiative")}
+              onClick={() => roll(`1d20${signed(init)}`, "Initiative")}
               title="Roll initiative"
               className="h-8 rounded-[8px] border border-line text-[13px] font-medium tabular-nums hover:bg-raised"
             >
-              {signed(mod("dex"))}
+              {signed(init)}
             </button>
           </Labeled>
           <Labeled label="Proficiency">
@@ -458,6 +502,15 @@ function Main() {
                 />
               }
             />
+            {/* Same roll as the Combat section's, shown here so players see it's DEX. */}
+            {a === "dex" && (
+              <RollRow
+                label="Initiative"
+                bonus={init}
+                mark={<ProfMark k="initProf" max={2} label="Initiative" />}
+                strong
+              />
+            )}
             {skills.map((s) => (
               <RollRow
                 key={s}

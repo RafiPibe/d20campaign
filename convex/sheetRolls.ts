@@ -39,7 +39,9 @@ export function sheetMath(data: Data) {
   const ability =
     typeof data.spellAbility === "string" ? data.spellAbility : "";
   const spellAttack = prof + (ability ? mod(ability) : 0);
-  return { mod, prof, spellAttack };
+  // Initiative: DEX, plus proficiency once or twice for its two dots (Alert and the like).
+  const init = mod("dex") + (int(data.initProf) ?? 0) * prof;
+  return { mod, prof, spellAttack, init };
 }
 
 const norm = (s: string) =>
@@ -62,7 +64,7 @@ type Entry = {
 
 // Everything on a sheet that "/r <name>" can roll: weapons and spells first, then the d20 rolls.
 function rollEntries(data: Data): Entry[] {
-  const { mod, prof, spellAttack } = sheetMath(data);
+  const { mod, prof, spellAttack, init } = sheetMath(data);
   const d20 = (bonus: number, label: string) => ({
     hint: signed(bonus),
     plan: () => [{ expr: `1d20${signed(bonus)}`, label }],
@@ -118,7 +120,7 @@ function rollEntries(data: Data): Entry[] {
   entries.push({
     name: "Initiative",
     aliases: ["init"],
-    ...d20(mod("dex"), "Initiative"),
+    ...d20(init, "Initiative"),
   });
   for (const [a, ability, skills] of ABILITIES) {
     entries.push({

@@ -28,8 +28,13 @@ const COMMANDS: (Suggestion & { dm?: boolean })[] = [
   },
 ];
 
+const ADVANTAGE = [
+  ["adv", "advantage: roll the d20 twice, keep the higher"],
+  ["dis", "disadvantage: roll the d20 twice, keep the lower"],
+] as const;
+
 // "/" lists commands; "/w jo" lists players whose name starts with "jo";
-// "/r fl" lists what on my sheet matches (weapons, spells, skills, saves).
+// "/r fl" lists what on my sheet matches (weapons, spells, skills, saves); "/r fl " offers adv / dis.
 export function suggest(
   input: string,
   names: string[],
@@ -56,6 +61,21 @@ export function suggest(
   }
   const r = input.match(/^\/(r|roll|gr|gmroll|sr) (.*)$/i);
   if (r) {
+    // After a finished roll and a space: "adv" or "dis" ("/r stealth ", "/r 1d20+3 d").
+    const finished = (s: string) =>
+      /^\d*d\d+(?:[+-]\d*d?\d+)*$/i.test(s.replace(/\s/g, "")) ||
+      rollables.some((x) => x.name.toLowerCase() === s.toLowerCase());
+    const after = r[2].match(/^(.*\S)\s+(\S*)$/);
+    if (after && finished(after[1]))
+      return ADVANTAGE.filter(
+        ([word]) =>
+          word.startsWith(after[2].toLowerCase()) &&
+          word !== after[2].toLowerCase(),
+      ).map(([word, hint]) => ({
+        value: `/${r[1]} ${after[1]} ${word}`,
+        label: word,
+        hint,
+      }));
     const q = r[2].toLowerCase().trim();
     // Dice ("1d20+3", "d8") or a finished name: nothing to suggest.
     if (/^\d|^d\d/.test(q) || rollables.some((x) => x.name.toLowerCase() === q))
