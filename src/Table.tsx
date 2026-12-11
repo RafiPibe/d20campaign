@@ -847,15 +847,19 @@ function PlayerPills({
   // Clicking my own name goes straight to the picker; the DM picks Colour or Kick for others.
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Phones show one summary pill; tapping it lists everyone in a column.
+  const [roster, setRoster] = useState(false);
   useEffect(() => {
-    if (!open) return;
+    if (!open && !roster) return;
     const close = (e: Event) => {
       if (
         e instanceof KeyboardEvent
           ? e.key === "Escape"
           : !(e.target as HTMLElement).closest("[data-pill]")
-      )
+      ) {
         setOpen(null);
+        setRoster(false);
+      }
     };
     addEventListener("keydown", close);
     addEventListener("pointerdown", close);
@@ -863,111 +867,148 @@ function PlayerPills({
       removeEventListener("keydown", close);
       removeEventListener("pointerdown", close);
     };
-  }, [open]);
+  }, [open, roster]);
 
+  const pill =
+    "flex h-8 items-center gap-2 rounded-[8px] border border-line bg-card/90 px-3 text-[13px] backdrop-blur-sm";
+  const isAway = (m: (typeof members)[number]) =>
+    online !== undefined && !online.has(m.userId);
+  const here = members.filter((m) => !isAway(m)).length;
   return (
-    <ul className="hud absolute bottom-3 left-3 flex max-w-[calc(100%-24px)] flex-wrap gap-1">
-      {members.map((m) => {
-        const canKick = isDm && m.role !== "dm";
-        const mine = m.userId === meId;
-        const away = online !== undefined && !online.has(m.userId);
-        const status =
-          online === undefined ? undefined : away ? "Offline" : "Online";
-        const body = (
-          <>
-            {/* Solid dot = online; hollow dot and dimmed name = offline. */}
-            <span
-              className="size-2 rounded-full border-2"
-              style={{
-                borderColor: m.color,
-                background: away ? "transparent" : m.color,
-              }}
-            />
-            <span className={away ? "text-fg3" : ""}>{m.name}</span>
-            {away && <span className="sr-only">(offline)</span>}
-            {m.role === "dm" && (
-              <span className="text-[12px] text-fg3">DM</span>
-            )}
-          </>
-        );
-        const pill =
-          "flex h-8 items-center gap-2 rounded-[8px] border border-line bg-card/90 px-3 text-[13px] backdrop-blur-sm";
-        return (
-          <li key={m.userId} className="relative" data-pill>
-            {canKick || mine ? (
-              <button
-                className={`${pill} transition-colors hover:border-line-strong ${open === m.userId ? "border-line-strong" : ""}`}
-                aria-expanded={open === m.userId}
-                title={mine ? "Change your colour" : status}
-                onClick={() => {
-                  setError(null);
-                  setPicking(mine);
-                  setOpen(open === m.userId ? null : m.userId);
+    <div className="hud absolute bottom-3 left-3 flex max-w-[calc(100%-24px)] flex-col items-start gap-1">
+      <ul
+        className={`flex flex-wrap gap-1 max-md:flex-col max-md:items-start ${roster ? "max-md:motion-safe:animate-[rise_160ms_var(--ease-out)]" : "max-md:hidden"}`}
+      >
+        {members.map((m) => {
+          const canKick = isDm && m.role !== "dm";
+          const mine = m.userId === meId;
+          const away = isAway(m);
+          const status =
+            online === undefined ? undefined : away ? "Offline" : "Online";
+          const body = (
+            <>
+              {/* Solid dot = online; hollow dot and dimmed name = offline. */}
+              <span
+                className="size-2 rounded-full border-2"
+                style={{
+                  borderColor: m.color,
+                  background: away ? "transparent" : m.color,
                 }}
-              >
-                {body}
-              </button>
-            ) : (
-              <span className={pill} title={status}>
-                {body}
-              </span>
-            )}
-            {open === m.userId && (
-              <div className="absolute bottom-full left-0 z-30 mb-2 flex flex-col gap-1 rounded-[10px] border border-line bg-card p-1 shadow-[0_8px_24px_rgba(0,0,0,0.4)] motion-safe:animate-[rise_160ms_var(--ease-out)]">
-                {picking ? (
-                  <ColorPicker
-                    value={m.color}
-                    onCancel={() => setOpen(null)}
-                    onSave={(color) =>
-                      void setColor({
-                        campaignId,
-                        userId: m.userId,
-                        color,
-                      }).then(
-                        () => setOpen(null),
-                        (e) => setError(errorText(e)),
-                      )
-                    }
-                  />
-                ) : (
-                  <>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="justify-start whitespace-nowrap"
-                      onClick={() => setPicking(true)}
-                    >
-                      <span
-                        className="size-3.5 rounded-full border border-line-strong"
-                        style={{ background: m.color }}
-                      />
-                      Change colour
-                    </Button>
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      className="justify-start whitespace-nowrap"
-                      onClick={() =>
-                        void kick({ campaignId, userId: m.userId }).then(
+              />
+              <span className={away ? "text-fg3" : ""}>{m.name}</span>
+              {away && <span className="sr-only">(offline)</span>}
+              {m.role === "dm" && (
+                <span className="text-[12px] text-fg3">DM</span>
+              )}
+            </>
+          );
+          return (
+            <li key={m.userId} className="relative" data-pill>
+              {canKick || mine ? (
+                <button
+                  className={`${pill} transition-colors hover:border-line-strong ${open === m.userId ? "border-line-strong" : ""}`}
+                  aria-expanded={open === m.userId}
+                  title={mine ? "Change your colour" : status}
+                  onClick={() => {
+                    setError(null);
+                    setPicking(mine);
+                    setOpen(open === m.userId ? null : m.userId);
+                  }}
+                >
+                  {body}
+                </button>
+              ) : (
+                <span className={pill} title={status}>
+                  {body}
+                </span>
+              )}
+              {open === m.userId && (
+                <div className="absolute bottom-full left-0 z-30 mb-2 flex flex-col gap-1 rounded-[10px] border border-line bg-card p-1 shadow-[0_8px_24px_rgba(0,0,0,0.4)] motion-safe:animate-[rise_160ms_var(--ease-out)]">
+                  {picking ? (
+                    <ColorPicker
+                      value={m.color}
+                      onCancel={() => setOpen(null)}
+                      onSave={(color) =>
+                        void setColor({
+                          campaignId,
+                          userId: m.userId,
+                          color,
+                        }).then(
                           () => setOpen(null),
                           (e) => setError(errorText(e)),
                         )
                       }
-                    >
-                      <UserX size={16} strokeWidth={1.5} />
-                      Kick {m.name}
-                    </Button>
-                  </>
-                )}
-                {error && (
-                  <p className="px-2 pb-1 text-[12px] text-neg">{error}</p>
-                )}
-              </div>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+                    />
+                  ) : (
+                    <>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="justify-start whitespace-nowrap"
+                        onClick={() => setPicking(true)}
+                      >
+                        <span
+                          className="size-3.5 rounded-full border border-line-strong"
+                          style={{ background: m.color }}
+                        />
+                        Change colour
+                      </Button>
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        className="justify-start whitespace-nowrap"
+                        onClick={() =>
+                          void kick({ campaignId, userId: m.userId }).then(
+                            () => setOpen(null),
+                            (e) => setError(errorText(e)),
+                          )
+                        }
+                      >
+                        <UserX size={16} strokeWidth={1.5} />
+                        Kick {m.name}
+                      </Button>
+                    </>
+                  )}
+                  {error && (
+                    <p className="px-2 pb-1 text-[12px] text-neg">{error}</p>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <button
+        data-pill
+        className={`${pill} md:hidden ${roster ? "border-line-strong" : ""}`}
+        aria-expanded={roster}
+        aria-label={`Players: ${here} of ${members.length} online`}
+        onClick={() => {
+          setOpen(null);
+          setRoster(!roster);
+        }}
+      >
+        <span className="flex">
+          {[...members]
+            .sort((a, b) => Number(isAway(a)) - Number(isAway(b)))
+            .slice(0, 6)
+            .map((m, i) => (
+              <span
+                key={m.userId}
+                className={`size-2.5 rounded-full border-2 ring-2 ring-card ${i ? "-ml-1" : ""}`}
+                style={{
+                  borderColor: m.color,
+                  background: isAway(m) ? "var(--color-card)" : m.color,
+                }}
+              />
+            ))}
+        </span>
+        <span className="tabular-nums">
+          {here}
+          <span className="text-fg3">/{members.length}</span>
+        </span>
+      </button>
+    </div>
   );
 }
 
