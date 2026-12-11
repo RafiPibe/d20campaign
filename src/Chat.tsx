@@ -144,7 +144,7 @@ export function Chat({
           <p className="mt-2 text-[12px] text-neg">{error}</p>
         ) : (
           <p className="mt-2 text-[12px] leading-4 text-fg3">
-            <Kbd tip="Roll for everyone: /r 1d20+3, or a skill, weapon or spell from your sheet">
+            <Kbd tip="Roll for everyone: /r 1d20+3, or a skill, weapon or spell from your sheet. Add adv or dis for advantage or disadvantage">
               /r
             </Kbd>{" "}
             roll{" "}
@@ -349,9 +349,19 @@ export function RollCard({
   roll: NonNullable<Doc<"messages">["roll"]>;
   label: string;
 }) {
-  const d20s = roll.dice
-    .filter((d) => d.sides === 20)
-    .flatMap((d) => d.results);
+  // Advantage / disadvantage: the first d20 group holds both dice; the other one is dropped.
+  const advAt = roll.keep
+    ? roll.dice.findIndex((d) => d.sides === 20 && d.results.length === 2)
+    : -1;
+  const dropped = (i: number, j: number) => {
+    if (i !== advAt) return false;
+    const [a, b] = roll.dice[i].results;
+    const keepFirst = roll.keep === "high" ? a >= b : a <= b;
+    return j === (keepFirst ? 1 : 0);
+  };
+  const d20s = roll.dice.flatMap((d, i) =>
+    d.sides === 20 ? d.results.filter((_, j) => !dropped(i, j)) : [],
+  );
   const crit = d20s.length === 1 && d20s[0] === 20;
   const fumble = d20s.length === 1 && d20s[0] === 1;
   return (
@@ -370,8 +380,16 @@ export function RollCard({
               <span>(</span>
               {d.results.map((r, j) => (
                 <span key={j} className="contents">
-                  {j > 0 && <span className="text-fg3">+</span>}
-                  <DieFace sides={d.sides} value={r} />
+                  {j > 0 && (
+                    <span className="text-fg3">{i === advAt ? "/" : "+"}</span>
+                  )}
+                  {dropped(i, j) ? (
+                    <span className="opacity-35" title="Dropped">
+                      <DieFace sides={d.sides} value={r} />
+                    </span>
+                  ) : (
+                    <DieFace sides={d.sides} value={r} />
+                  )}
                 </span>
               ))}
               <span>)</span>

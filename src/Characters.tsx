@@ -261,6 +261,10 @@ function CharacterEditor({ c, members }: { c: Character; members: Member[] }) {
                     patch.folder === ""
                       ? undefined
                       : (patch.folder ?? x.folder),
+                  sheetId:
+                    patch.sheetId === undefined
+                      ? x.sheetId
+                      : (patch.sheetId ?? undefined),
                 }
               : x,
           ),
@@ -465,8 +469,14 @@ export function CharacterSheet({
             <CharacterEditor c={c} members={members} />
           </section>
           <section className="flex flex-col gap-3">
+            <h3 className="text-[13px] text-fg2">Sheet</h3>
+            <SheetLink c={c} members={members} />
             <h3 className="text-[13px] text-fg2">Token bars</h3>
-            <BarsEditor c={c} />
+            {/* Remounts when the linked sheet's HP changes, so the boxes show the sheet. */}
+            <BarsEditor
+              key={c.sheetId ? `${c.sheetId}:${JSON.stringify(c.bars[2])}` : ""}
+              c={c}
+            />
           </section>
         </div>
       </div>
@@ -476,6 +486,107 @@ export function CharacterSheet({
 }
 
 type Bar = Character["bars"][number];
+
+// Link to sheets: the HP bar becomes the sheet's HP, and Add turn rolls the sheet's initiative.
+// Ticking the box only shows the picker; nothing links until a sheet is picked.
+function SheetLink({ c, members }: { c: Character; members: Member[] }) {
+  const sheets = useQuery(api.sheets.names, { campaignId: c.campaignId });
+  const update = useMutation(api.characters.update);
+  const createNpc = useMutation(api.sheets.createNpc);
+  const saveSheet = useMutation(api.sheets.set);
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const fail = (e: unknown) => setError(errorText(e));
+  const link = (sheetId: Id<"sheets"> | null) =>
+    void update({ characterId: c._id, sheetId }).catch(fail);
+  const players = members.filter((m) => m.role === "player");
+  const npcs = sheets?.filter((s) => !s.userId) ?? [];
+  const linked = sheets?.find((s) => s.sheetId === c.sheetId);
+  // Players are picked as "u:<userId>": one who hasn't started a sheet gets an empty one.
+  const pick = (value: string) => {
+    setError(null);
+    if (value === "new")
+      void createNpc({ campaignId: c.campaignId, name: c.name }).then(
+        link,
+        fail,
+      );
+    else if (value.startsWith("u:")) {
+      const userId = value.slice(2) as Id<"users">;
+      const have = sheets?.find((s) => s.userId === userId)?.sheetId;
+      if (have) link(have);
+      else
+        void saveSheet({ campaignId: c.campaignId, userId, values: {} }).then(
+          link,
+          fail,
+        );
+    } else link(value as Id<"sheets">);
+  };
+  const shown = open || !!c.sheetId;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label className="flex cursor-pointer items-center gap-2 text-[13px]">
+        <input
+          type="checkbox"
+          className="size-3.5 accent-[var(--color-accent)]"
+          checked={shown}
+          disabled={!sheets}
+          onChange={(e) => {
+            setOpen(e.target.checked);
+            if (!e.target.checked && c.sheetId) link(null);
+          }}
+        />
+        Link to sheet
+      </label>
+      {shown && sheets && (
+        <select
+          aria-label="Linked sheet"
+          value={
+            linked
+              ? linked.userId
+                ? `u:${linked.userId}`
+                : linked.sheetId
+              : ""
+          }
+          onChange={(e) => pick(e.target.value)}
+          className="h-8 rounded-[8px] border border-line bg-raised px-2 text-[13px] outline-none focus:border-accent"
+        >
+          {!linked && (
+            <option value="" disabled>
+              Pick a sheet
+            </option>
+          )}
+          {players.length > 0 && (
+            <optgroup label="Players">
+              {players.map((p) => {
+                const name = sheets.find((s) => s.userId === p.userId)?.name;
+                return (
+                  <option key={p.userId} value={`u:${p.userId}`}>
+                    {p.name}
+                    {name ? ` - ${name}` : ""}
+                  </option>
+                );
+              })}
+            </optgroup>
+          )}
+          <optgroup label="NPCs and enemies">
+            {npcs.map((s) => (
+              <option key={s.sheetId} value={s.sheetId}>
+                {s.name || "Unnamed NPC"}
+              </option>
+            ))}
+            <option value="new">New NPC sheet</option>
+          </optgroup>
+        </select>
+      )}
+      <p className="text-[12px] text-fg3">
+        {c.sheetId
+          ? "HP below is the sheet's HP. Add turn rolls the sheet's initiative"
+          : "A linked sheet's HP shows on the token, and Add turn rolls its initiative"}
+      </p>
+      {error && <p className="text-[13px] text-neg">{error}</p>}
+    </div>
+  );
+}
 
 // Three bars: value / max, shown on the token or not, and whether players see it.
 function BarsEditor({ c }: { c: Character }) {

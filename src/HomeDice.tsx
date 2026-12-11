@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { abilityRoll, hpRoll, roll, type Roll } from "../convex/dice";
+import {
+  abilityRoll,
+  hpRoll,
+  roll,
+  splitAdvantage,
+  withAdvantage,
+  type Roll,
+} from "../convex/dice";
 import { AS_TIP, HP_TIP, Kbd, RollCard, SuggestInput } from "./Chat";
 import { suggest } from "./suggest";
 import { DiceTray } from "./Dice";
@@ -67,12 +74,13 @@ export function HomeDice() {
       out = { roll: abilityRoll(), label: "Ability score" };
     else if (hp) out = hpRoll(hp[1]);
     else {
+      const { text: what, keep } = splitAdvantage(
+        text.replace(/^\/r(oll)?\s+/i, ""),
+      );
       const [, expr, label = ""] =
-        text
-          .replace(/^\/r(oll)?\s+/i, "")
-          .match(/^([\dd+\-\s]+?)(?:\s+([^\d+\-\s].*))?$/i) ?? [];
+        what.match(/^([\dd+\-\s]+?)(?:\s+([^\d+\-\s].*))?$/i) ?? [];
       const r = expr ? roll(expr) : null;
-      out = r && { roll: r, label };
+      out = r && { roll: keep ? withAdvantage(r, keep) : r, label };
     }
     if (!out) {
       setError(
@@ -137,9 +145,11 @@ export function HomeDice() {
           <p className="mt-2 text-[12px] text-neg">{error}</p>
         ) : (
           <p className="mt-2 text-[12px] leading-4 text-fg3">
-            <Kbd tip="Roll dice: /r 1d20+3, or just 2d6">/r</Kbd> roll{" "}
-            <Kbd tip={HP_TIP}>/hpr class</Kbd> HP <Kbd tip={AS_TIP}>/asr</Kbd>{" "}
-            ability
+            <Kbd tip="Roll dice: /r 1d20+3, or just 2d6. Add adv or dis for advantage or disadvantage">
+              /r
+            </Kbd>{" "}
+            roll <Kbd tip={HP_TIP}>/hpr class</Kbd> HP{" "}
+            <Kbd tip={AS_TIP}>/asr</Kbd> ability
           </p>
         )}
         {rolls.length > 0 && (

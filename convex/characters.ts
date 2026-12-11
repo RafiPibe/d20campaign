@@ -2,6 +2,7 @@ import { ConvexError, v, type Infer } from "convex/values";
 import { mutation, query, type MutationCtx } from "./_generated/server";
 import { requireMember } from "./access";
 import { barValidator, tokenFrameValidator } from "./schema";
+import { linkedBars, writeHp } from "./sheets";
 import type { Doc, Id } from "./_generated/dataModel";
 
 // What a viewer may see of a character's nameplate and bars: GM-only ones never reach players.
@@ -41,12 +42,15 @@ export const list = query({
         ? all
         : all.filter((c) => c.controllers.includes(me.userId));
     return await Promise.all(
-      mine.map(async (c) => ({
-        ...c,
-        ...forViewer(c, me.role === "dm"),
-        frame: c.frame ?? ("bronze" as const),
-        imageUrl: c.imageId ? await ctx.storage.getUrl(c.imageId) : null,
-      })),
+      mine.map(async (raw) => {
+        const c = (await linkedBars(ctx, raw))!;
+        return {
+          ...c,
+          ...forViewer(c, me.role === "dm"),
+          frame: c.frame ?? ("bronze" as const),
+          imageUrl: c.imageId ? await ctx.storage.getUrl(c.imageId) : null,
+        };
+      }),
     );
   },
 });
@@ -95,6 +99,7 @@ export const update = mutation({
     nameGmOnly: v.optional(v.boolean()),
     bars: v.optional(v.array(barValidator)),
     controllers: v.optional(v.array(v.id("users"))),
+    sheetId: v.optional(v.union(v.id("sheets"), v.null())), // null unlinks
   },
   handler: async (
     ctx,
@@ -107,9 +112,19 @@ export const update = mutation({
       nameGmOnly,
       bars,
       controllers,
+      sheetId,
     },
   ) => {
     const c = await loadForDm(ctx, characterId);
+    if (sheetId) {
+      const sheet = await ctx.db.get("sheets", sheetId);
+      if (sheet?.campaignId !== c.campaignId)
+        throw new ConvexError("That sheet isn't in this campaign");
+    }
+    const cleaned = bars?.slice(0, 3).map(cleanBar);
+    // A linked character's HP lives on its sheet: the red bar's numbers go there.
+    const linked = sheetId === undefined ? c.sheetId : (sheetId ?? undefined);
+    if (cleaned?.[2] && linked) await writeHp(ctx, linked, cleaned[2]);
     if (controllers) {
       for (const userId of controllers) {
         const member = await ctx.db
@@ -130,8 +145,9 @@ export const update = mutation({
       ...(frame !== undefined && { frame }),
       ...(showName !== undefined && { showName }),
       ...(nameGmOnly !== undefined && { nameGmOnly }),
-      ...(bars && { bars: bars.slice(0, 3).map(cleanBar) }),
+      ...(cleaned && { bars: cleaned }),
       ...(controllers && { controllers: [...new Set(controllers)] }),
+      ...(sheetId !== undefined && { sheetId: sheetId ?? undefined }),
     });
   },
 });

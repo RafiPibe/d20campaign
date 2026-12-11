@@ -12,6 +12,7 @@ export const rollValidator = v.object({
   ),
   modifier: v.number(),
   total: v.number(),
+  keep: v.optional(v.union(v.literal("high"), v.literal("low"))), // advantage / disadvantage
 });
 
 const point = v.object({ x: v.number(), y: v.number() });
@@ -105,11 +106,11 @@ export default defineSchema({
   })
     .index("by_campaignId_and_userId", ["campaignId", "userId"])
     .index("by_userId", ["userId"]),
-  // A player's character sheet: one per player per campaign, a flat map of form fields.
-  // Only that player and the DM can read or change it.
+  // A character sheet, a flat map of form fields. One per player per campaign (only that
+  // player and the DM see it); sheets without a userId are the DM's NPC and enemy sheets.
   sheets: defineTable({
     campaignId: v.id("campaigns"),
-    userId: v.id("users"),
+    userId: v.optional(v.id("users")),
     data: v.record(v.string(), v.union(v.string(), v.boolean())),
   }).index("by_campaignId_and_userId", ["campaignId", "userId"]),
   tokens: defineTable({
@@ -138,6 +139,7 @@ export default defineSchema({
     showName: v.optional(v.boolean()), // name label always visible under its tokens
     nameGmOnly: v.optional(v.boolean()), // name label only for the DM
     bars: v.optional(v.array(barValidator)),
+    sheetId: v.optional(v.id("sheets")), // linked sheet: the red (HP) bar reads and writes its HP
     controllers: v.array(v.id("users")),
   }).index("by_campaignId", ["campaignId"]),
   // Map layer: pictures the DM places, moves and resizes. Position and size in board pixels.

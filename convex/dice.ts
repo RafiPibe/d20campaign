@@ -4,6 +4,7 @@ export type Roll = {
   dice: { sides: number; results: number[]; sign: 1 | -1 }[];
   modifier: number;
   total: number;
+  keep?: "high" | "low"; // advantage / disadvantage: the first d20 group holds both dice
 };
 
 const TERM = /([+-]?)\s*(?:(\d*)d(\d+)|(\d+))/gy;
@@ -73,6 +74,42 @@ export function hpRoll(rest: string): { roll: Roll; label: string } | null {
       label: `${cls[0].toUpperCase()}${cls.slice(1).toLowerCase()} HP`,
     }
   );
+}
+
+// "stealth adv" -> "stealth", high; "1d20+3 dis" -> "1d20+3", low. Also advantage, disadv, disadvantage.
+export function splitAdvantage(text: string): {
+  text: string;
+  keep?: "high" | "low";
+} {
+  const m = text
+    .trim()
+    .match(/^(?:(.*\S)\s+)?(adv|advantage|dis|disadv|disadvantage)$/i);
+  if (!m) return { text: text.trim() };
+  return { text: m[1] ?? "", keep: /^adv/i.test(m[2]) ? "high" : "low" };
+}
+
+// Rolls the roll's first lone d20 a second time and keeps the higher (or lower) one.
+// A roll without a d20 is returned as it was.
+export function withAdvantage(
+  r: Roll,
+  keep: "high" | "low",
+  rand: () => number = Math.random,
+): Roll {
+  const i = r.dice.findIndex((d) => d.sides === 20 && d.results.length === 1);
+  if (i < 0) return r;
+  const first = r.dice[i].results[0];
+  const second = 1 + Math.floor(rand() * 20);
+  const kept =
+    keep === "high" ? Math.max(first, second) : Math.min(first, second);
+  return {
+    ...r,
+    expr: `${r.expr} ${keep === "high" ? "adv" : "dis"}`,
+    keep,
+    dice: r.dice.map((d, j) =>
+      j === i ? { ...d, results: [first, second] } : d,
+    ),
+    total: r.total + r.dice[i].sign * (kept - first),
+  };
 }
 
 // "/asr": an ability score, 4d6 with the lowest die dropped (shown as a minus).

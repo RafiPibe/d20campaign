@@ -32,7 +32,7 @@ import { HomeDice } from "./HomeDice";
 import { PointBuy } from "./PointBuy";
 import { Button, Field, Logo } from "./ui";
 import { errorText } from "./errors";
-import { setSettings, useSettings } from "./settings";
+import { useSettings } from "./settings";
 
 // Route lives in the hash: "#/c/<campaignId>" opens a table, anything else is the lobby.
 function useCampaignRoute() {
@@ -350,7 +350,7 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
   const [browse, setBrowse] = useState<"spells" | "items" | "pointbuy" | null>(
     null,
   );
-  const { homeDice } = useSettings();
+  const [homeDice, setHomeDice] = useState(false); // dice panel starts closed every visit
 
   const run = (p: Promise<Id<"campaigns">>) => {
     setError(null);
@@ -453,7 +453,7 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
         <h2 className="mt-12 font-medium">Tools</h2>
         <div className="mt-3 grid gap-4 sm:grid-cols-2">
           <button
-            onClick={() => setSettings({ homeDice: !homeDice })}
+            onClick={() => setHomeDice(!homeDice)}
             aria-expanded={homeDice}
             className="flex items-center gap-3 rounded-[14px] border border-line bg-card p-5 text-left transition-colors hover:bg-raised"
           >
@@ -542,7 +542,7 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
           <button
             aria-label="Minimise the dice roller"
             title="Minimise"
-            onClick={() => setSettings({ homeDice: false })}
+            onClick={() => setHomeDice(false)}
             className="grid size-8 place-items-center rounded-[8px] text-fg2 hover:bg-raised hover:text-fg"
           >
             <PanelRightClose size={18} strokeWidth={1.5} />
