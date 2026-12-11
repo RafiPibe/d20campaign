@@ -1,5 +1,5 @@
 // Pure, so it can be tested with plain node.
-import { HIT_DICE } from "../convex/dice";
+import { HIT_DICE } from "../convex/dice.ts";
 
 export type Suggestion = { value: string; label: string; hint: string };
 
@@ -18,6 +18,16 @@ const COMMANDS: (Suggestion & { dm?: boolean })[] = [
     value: "/asr",
     label: "/asr",
     hint: "ability score: 4d6, drop the lowest",
+  },
+  {
+    value: "/shortrest ",
+    label: "/shortrest",
+    hint: "spend hit dice to heal: /shortrest 2",
+  },
+  {
+    value: "/longrest",
+    label: "/longrest",
+    hint: "full HP, hit dice and spell slots back",
   },
   { value: "/w ", label: "/w", hint: "whisper to a player or the DM" },
   {

@@ -1,7 +1,16 @@
 import { useMutation, useQuery } from "convex/react";
 import { Prose } from "./Prose";
 import { createContext, useContext, useState, type ReactNode } from "react";
-import { ChevronDown, Minus, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  Coffee,
+  Minus,
+  Moon,
+  Pencil,
+  Plus,
+  Trash2,
+} from "lucide-react";
+import { hitDice } from "../convex/rest";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
 import { errorText } from "./errors";
@@ -28,6 +37,7 @@ const Ctx = createContext<{
   set: (k: string, v: string | boolean) => void;
   setMany: (values: Data) => void;
   roll: (expr: string, label: string) => void;
+  rest: (kind: "short" | "long", dice?: number) => void;
 }>(null!);
 
 const input =
@@ -72,6 +82,7 @@ export function Sheet({
   const save = useMutation(api.sheets.set);
   const remove = useMutation(api.sheets.remove);
   const createNpc = useMutation(api.sheets.createNpc);
+  const rest = useMutation(api.sheets.rest);
   const send = useMutation(api.messages.send);
   const [error, setError] = useState<string | null>(null);
   const fail = (e: unknown) => setError(errorText(e));
@@ -187,6 +198,10 @@ export function Sheet({
               setError(null);
               void save({ campaignId, ...who, values }).catch(fail);
             },
+            rest: (kind, dice) => {
+              setError(null);
+              void rest({ campaignId, ...who, kind, dice }).catch(fail);
+            },
             roll: (expr, label) => {
               setError(null);
               void send({ campaignId, body: `/r ${expr} ${label}` }).catch(
@@ -285,6 +300,44 @@ function Labeled({ label, children }: { label: string; children: ReactNode }) {
     <div className="flex min-w-0 flex-col gap-1">
       <span className="text-[11px] text-fg3">{label}</span>
       {children}
+    </div>
+  );
+}
+
+// Short rest spends hit dice (asks how many); long rest brings everything back. Both post in chat.
+function Rests() {
+  const { data, rest } = useSheet();
+  const hd = hitDice(data);
+  const btn =
+    "flex h-8 flex-1 items-center justify-center gap-1.5 rounded-[8px] border border-line text-[12px] text-fg2 hover:bg-raised hover:text-fg";
+  return (
+    <div className="flex gap-2">
+      <button
+        className={btn}
+        title="Spend hit dice: each heals its roll + your CON modifier"
+        onClick={() => {
+          if (!hd) return rest("short", 0); // no hit dice on the sheet: rest without healing
+          const raw = prompt(
+            `Short rest: how many hit dice to spend? ${hd.left} of ${hd.count} d${hd.sides} left`,
+            hd.left ? "1" : "0",
+          );
+          if (raw !== null) rest("short", Number(raw.trim() || 0));
+        }}
+      >
+        <Coffee size={14} strokeWidth={1.5} />
+        Short rest
+      </button>
+      <button
+        className={btn}
+        title="Full HP, all hit dice and spell slots back, one less exhaustion"
+        onClick={() =>
+          confirm("Long rest? HP, hit dice and spell slots come back") &&
+          rest("long")
+        }
+      >
+        <Moon size={14} strokeWidth={1.5} />
+        Long rest
+      </button>
     </div>
   );
 }
@@ -436,6 +489,7 @@ function Main() {
             />
           </Labeled>
         </div>
+        <Rests />
         <div className="flex flex-col gap-1.5">
           <span className="text-[11px] text-fg3">Death saves</span>
           <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -1158,6 +1212,58 @@ function Attack({ i }: { i: number }) {
   );
 }
 
+// One kind of spell slot: total typed in, − spends one, + gets one back ("<k>" and "<k>Used").
+function SlotRow({
+  k,
+  name,
+  tag,
+}: {
+  k: string;
+  name: string;
+  tag?: ReactNode;
+}) {
+  const { data, set } = useSheet();
+  const total = Math.max(0, int(data[k]) ?? 0);
+  const used = Math.min(total, int(data[`${k}Used`]) ?? 0);
+  const step =
+    "grid size-6 place-items-center rounded-[6px] text-fg2 hover:bg-raised hover:text-fg disabled:opacity-30 disabled:hover:bg-transparent";
+  return (
+    <div className="flex items-center gap-1">
+      {tag}
+      <Text
+        k={k}
+        label={`${name[0].toUpperCase()}${name.slice(1)} slots`}
+        placeholder="0"
+        numeric
+        className="h-7 w-8 px-0"
+      />
+      <button
+        aria-label={`Spend a ${name} slot`}
+        disabled={used >= total}
+        onClick={() => set(`${k}Used`, String(used + 1))}
+        className={step}
+      >
+        <Minus size={14} strokeWidth={1.75} />
+      </button>
+      <span
+        className="w-8 text-center text-[12px] tabular-nums"
+        aria-label={`${name[0].toUpperCase()}${name.slice(1)}: ${total - used} of ${total} left`}
+      >
+        {total - used}
+        <span className="text-fg3">/{total}</span>
+      </span>
+      <button
+        aria-label={`Get back a ${name} slot`}
+        disabled={used <= 0}
+        onClick={() => set(`${k}Used`, used > 1 ? String(used - 1) : "")}
+        className={step}
+      >
+        <Plus size={14} strokeWidth={1.75} />
+      </button>
+    </div>
+  );
+}
+
 function Spells() {
   const { data, set, mod, prof, roll } = useSheet();
   const ability =
@@ -1210,54 +1316,34 @@ function Spells() {
 
       <Section title="Spell slots">
         <div className="grid grid-cols-2 gap-x-3 gap-y-2">
-          {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((lvl) => {
-            const total = Math.max(0, int(data[`slot${lvl}`]) ?? 0);
-            const used = Math.min(total, int(data[`slot${lvl}Used`]) ?? 0);
-            const step =
-              "grid size-6 place-items-center rounded-[6px] text-fg2 hover:bg-raised hover:text-fg disabled:opacity-30 disabled:hover:bg-transparent";
-            return (
-              <div key={lvl} className="flex items-center gap-1">
+          {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((lvl) => (
+            <SlotRow
+              key={lvl}
+              k={`slot${lvl}`}
+              name={`level ${lvl}`}
+              tag={
                 <span className="w-3 text-[12px] text-fg3 tabular-nums">
                   {lvl}
                 </span>
-                <Text
-                  k={`slot${lvl}`}
-                  label={`Level ${lvl} slots`}
-                  placeholder="0"
-                  numeric
-                  className="h-7 w-8 px-0"
-                />
-                <button
-                  aria-label={`Spend a level ${lvl} slot`}
-                  disabled={used >= total}
-                  onClick={() => set(`slot${lvl}Used`, String(used + 1))}
-                  className={step}
-                >
-                  <Minus size={14} strokeWidth={1.75} />
-                </button>
-                <span
-                  className="w-8 text-center text-[12px] tabular-nums"
-                  aria-label={`Level ${lvl}: ${total - used} of ${total} left`}
-                >
-                  {total - used}
-                  <span className="text-fg3">/{total}</span>
-                </span>
-                <button
-                  aria-label={`Get back a level ${lvl} slot`}
-                  disabled={used <= 0}
-                  onClick={() =>
-                    set(`slot${lvl}Used`, used > 1 ? String(used - 1) : "")
-                  }
-                  className={step}
-                >
-                  <Plus size={14} strokeWidth={1.75} />
-                </button>
-              </div>
-            );
-          })}
+              }
+            />
+          ))}
+        </div>
+        {/* Warlock Pact Magic: its own slots, all one level, back on a short rest too. */}
+        <div className="flex items-center gap-2">
+          <span className="text-[12px] text-fg2">Pact Magic</span>
+          <Text
+            k="pactLevel"
+            label="Pact slot level"
+            placeholder="Lv"
+            numeric
+            className="h-7 w-9 px-0"
+          />
+          <SlotRow k="pact" name="pact" />
         </div>
         <p className="text-[11px] text-fg3">
-          Type the total, then − spends a slot and + gets one back
+          Type the total, then − spends a slot and + gets one back. A long rest
+          brings every slot back; a short rest brings back Pact Magic
         </p>
       </Section>
 

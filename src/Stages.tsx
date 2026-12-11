@@ -357,7 +357,7 @@ export function StageBrowser({
       ref={dialog}
       role="dialog"
       aria-label="Scenes and images"
-      className="hud absolute inset-x-3 top-3 z-40 flex max-h-[78%] flex-col overflow-hidden rounded-[14px] border border-line bg-card shadow-[0_12px_32px_rgba(0,0,0,0.5)] motion-safe:animate-[rise_200ms_var(--ease-out)]"
+      className="hud absolute inset-x-3 top-3 z-[45] flex max-h-[78%] flex-col overflow-hidden rounded-[14px] border border-line bg-card shadow-[0_12px_32px_rgba(0,0,0,0.5)] motion-safe:animate-[rise_200ms_var(--ease-out)]"
       onPointerDown={(e) => {
         e.stopPropagation();
         setMenu(null);
@@ -643,7 +643,7 @@ export function StageBrowser({
                     <button
                       title="Move players here"
                       aria-label={`Move players to ${it.name}`}
-                      className="absolute top-0.5 left-2.5 text-accent opacity-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)] transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 hover:[&>svg]:fill-current/40"
+                      className="absolute top-0.5 left-2.5 text-accent opacity-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.6)] transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 hover:[&>svg]:fill-current/40"
                       onClick={() =>
                         void movePlayers({
                           stageId: it.id as Id<"stages">,
@@ -654,7 +654,7 @@ export function StageBrowser({
                     </button>
                   )}
                   {/* Card actions sit along the bottom of the thumbnail. */}
-                  <span className="absolute right-2.5 bottom-[38px] flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+                  <span className="absolute right-2.5 bottom-[38px] flex gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100">
                     <button
                       title={images ? "Rename" : "Scene settings"}
                       className={iconBtn}

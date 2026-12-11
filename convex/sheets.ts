@@ -7,6 +7,8 @@ import {
 } from "./_generated/server";
 import { requireMember } from "./access";
 import type { Doc, Id } from "./_generated/dataModel";
+import { longRest, shortRest } from "./rest";
+import type { Roll } from "./dice";
 
 const MAX_FIELDS = 900; // a document object holds at most 1024 entries
 const MAX_TEXT = 5000;
@@ -122,6 +124,50 @@ export const createNpc = mutation({
       campaignId,
       data: { name: name.trim().slice(0, 60) || "New NPC" },
     });
+  },
+});
+
+// A short rest (spending hit dice) or long rest on a sheet, posted in chat.
+// An NPC sheet's rest is seen only by the DM.
+export async function applyRest(
+  ctx: MutationCtx,
+  me: Doc<"members">,
+  sheet: Doc<"sheets"> | null,
+  kind: "short" | "long",
+  dice: number | undefined, // short rest: hit dice to spend; none = one if any are left
+) {
+  if (!sheet) throw new ConvexError("Fill in a sheet first");
+  const out: { values: Data; roll?: Roll; text: string } =
+    kind === "long" ? longRest(sheet.data) : shortRest(sheet.data, dice);
+  await ctx.db.patch("sheets", sheet._id, {
+    data: merge(sheet.data, out.values),
+  });
+  const who =
+    sheet.userId === me.userId
+      ? ""
+      : `${typeof sheet.data.name === "string" && sheet.data.name ? sheet.data.name : "Unnamed"}: `;
+  await ctx.db.insert("messages", {
+    campaignId: sheet.campaignId,
+    userId: me.userId,
+    name: me.name,
+    color: me.color,
+    text: who + out.text,
+    roll: out.roll,
+    toDm: !sheet.userId,
+  });
+}
+
+// Short rest / Long rest buttons on the sheet.
+export const rest = mutation({
+  args: {
+    ...who,
+    kind: v.union(v.literal("short"), v.literal("long")),
+    dice: v.optional(v.number()), // hit dice to spend on a short rest
+  },
+  handler: async (ctx, { campaignId, userId, sheetId, kind, dice }) => {
+    const me = await requireMember(ctx, campaignId);
+    const { sheet } = await access(ctx, campaignId, userId, sheetId);
+    await applyRest(ctx, me, sheet, kind, dice);
   },
 });
 

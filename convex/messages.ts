@@ -12,6 +12,7 @@ import {
 } from "./dice";
 import { matchRecipient } from "./whisper";
 import { sheetRolls } from "./sheetRolls";
+import { applyRest } from "./sheets";
 
 export const list = query({
   args: { campaignId: v.id("campaigns") },
@@ -49,6 +50,7 @@ export const list = query({
 //   /r 1d20+5   roll for everyone          /gr 1d20   GM roll, only the DM sees the result
 //   /sr 1d20    secret roll, only you see it   /hpr fighter+2   HP roll with that class's hit die
 //   /asr     ability score: 4d6, lowest die dropped
+//   /shortrest 2   spend 2 hit dice on my sheet   /longrest   full HP, hit dice and slots back
 //   /w Name text   whisper to that player (only you two see it)   /w text   whisper to the DM
 export const send = mutation({
   args: { campaignId: v.id("campaigns"), body: v.string() },
@@ -57,7 +59,9 @@ export const send = mutation({
     const input = body.trim().slice(0, 1000);
     if (!input) return;
     const [, cmd, rest = ""] =
-      input.match(/^\/(r|roll|gr|gmroll|sr|hpr|asr|w)\b\s*(.*)$/is) ?? [];
+      input.match(
+        /^\/(r|roll|gr|gmroll|sr|hpr|asr|w|shortrest|longrest)\b\s*(.*)$/is,
+      ) ?? [];
     const base = {
       campaignId,
       userId: me.userId,
@@ -104,6 +108,17 @@ export const send = mutation({
           toName: hit.member.name,
         });
       }
+    } else if (/^(short|long)rest$/i.test(cmd)) {
+      // "/shortrest 2" spends two hit dice ("/shortrest" one); "/longrest". On my own sheet.
+      const long = cmd.toLowerCase() === "longrest";
+      const dice = rest.trim() ? Number(rest.trim()) : undefined;
+      const sheet = await ctx.db
+        .query("sheets")
+        .withIndex("by_campaignId_and_userId", (q) =>
+          q.eq("campaignId", campaignId).eq("userId", me.userId),
+        )
+        .unique();
+      await applyRest(ctx, me, sheet, long ? "long" : "short", dice);
     } else if (cmd.toLowerCase() === "asr") {
       await ctx.db.insert("messages", {
         ...base,

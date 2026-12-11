@@ -25,6 +25,7 @@ import type * as messages from "../messages.js";
 import type * as migrations from "../migrations.js";
 import type * as pings from "../pings.js";
 import type * as presence from "../presence.js";
+import type * as rest from "../rest.js";
 import type * as sheetRolls from "../sheetRolls.js";
 import type * as sheets from "../sheets.js";
 import type * as stages from "../stages.js";
@@ -58,6 +59,7 @@ declare const fullApi: ApiFromModules<{
   migrations: typeof migrations;
   pings: typeof pings;
   presence: typeof presence;
+  rest: typeof rest;
   sheetRolls: typeof sheetRolls;
   sheets: typeof sheets;
   stages: typeof stages;

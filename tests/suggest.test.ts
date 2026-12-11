@@ -6,15 +6,18 @@ const names = ["Cruizard", "Zahir", "John DnD"];
 const values = (s: string) => suggest(s, names).map((x) => x.value);
 
 test("slash lists commands, narrowed as you type", () => {
-  assert.deepEqual(values("/"), ["/r ", "/gr ", "/sr ", "/w "]);
-  assert.deepEqual(values("/g"), ["/gr "]);
+  assert.deepEqual(values("/"), ["/r ", "/sr ", "/hpr ", "/asr", "/shortrest ", "/longrest", "/w "]);
+  assert.deepEqual(values("/s"), ["/sr ", "/shortrest "]);
+  assert.deepEqual(values("/l"), ["/longrest"]);
   assert.deepEqual(values("/x"), []);
 });
 
-test("/clearchat is offered to the DM only", () => {
+test("/gr and /clearchat are offered to the DM only", () => {
+  assert.deepEqual(values("/g"), []);
+  assert.deepEqual(suggest("/g", names, true).map((x) => x.value), ["/gr "]);
   assert.deepEqual(suggest("/c", names).map((x) => x.value), []);
   assert.deepEqual(suggest("/c", names, true).map((x) => x.value), ["/clearchat"]);
-  assert.equal(suggest("/", names, true).length, 5);
+  assert.equal(suggest("/", names, true).length, 9);
 });
 
 test("/w completes player names, spaces included", () => {
