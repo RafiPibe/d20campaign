@@ -12,6 +12,8 @@ import {
   Settings as SettingsIcon,
   PanelRightClose,
   PanelRightOpen,
+  ChevronLeft,
+  ChevronRight,
   UserX,
   MousePointer2,
   Hand,
@@ -201,6 +203,29 @@ export function Table({
   const mapArea = useRef<HTMLDivElement>(null);
   const { sideWidth, sideCollapsed } = useSettings();
   const [dragWidth, setDragWidth] = useState<number | null>(null);
+  // Phones: the sidebar tab toggles on a tap and follows the finger on a drag;
+  // past halfway on release it closes, otherwise it opens.
+  const [pull, setPull] = useState<number | null>(null);
+  const pullSide = (e: React.PointerEvent) => {
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture(e.pointerId);
+    const w = innerWidth;
+    const start = sideCollapsed ? w : 0;
+    let at: number | null = null;
+    const move = (m: PointerEvent) => {
+      const x = start + m.clientX - e.clientX;
+      if (at !== null || Math.abs(x - start) > 6)
+        setPull((at = Math.min(w, Math.max(0, x))));
+    };
+    const up = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      setPull(null);
+      setSettings({ sideCollapsed: at === null ? !sideCollapsed : at > w / 2 });
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+  };
   // Drag the sidebar's left edge to resize it; saved once on release.
   const resizeSide = (e: React.PointerEvent) => {
     const el = e.currentTarget as HTMLElement;
@@ -294,7 +319,7 @@ export function Table({
 
   return (
     <div
-      className="grid h-dvh grid-cols-[calc(48px*var(--hud))_1fr] grid-rows-[1fr_auto] overflow-hidden md:grid-cols-[calc(48px*var(--hud))_1fr_var(--side)] md:grid-rows-1"
+      className="grid h-dvh grid-cols-[calc(48px*var(--hud))_1fr] grid-rows-1 overflow-hidden md:grid-cols-[calc(48px*var(--hud))_1fr_var(--side)]"
       style={
         {
           "--side": sideCollapsed ? "48px" : `${dragWidth ?? sideWidth}px`,
@@ -630,9 +655,27 @@ export function Table({
         />
       </div>
 
+      {/* Phones: a full-screen panel that slides in from the right; its tab is tapped or dragged. */}
       <aside
-        className={`hud relative col-span-2 flex min-h-0 flex-col border-t border-line bg-deep md:col-span-1 md:h-auto md:border-t-0 md:border-l ${sideCollapsed ? "h-12" : "h-[45dvh]"}`}
+        className={`hud flex min-h-0 flex-col bg-deep max-md:fixed max-md:inset-0 max-md:z-50 max-md:transition-transform max-md:duration-300 max-md:ease-[var(--ease-out)] md:relative md:border-l md:border-line ${sideCollapsed ? "max-md:translate-x-full" : ""}`}
+        style={
+          pull === null
+            ? undefined
+            : { translate: `${pull}px 0`, transition: "none" }
+        }
       >
+        <button
+          aria-label={sideCollapsed ? "Show sidebar" : "Hide sidebar"}
+          title={sideCollapsed ? "Show sidebar" : "Hide sidebar"}
+          onPointerDown={pullSide}
+          className={`absolute top-1/2 right-full -mt-7 grid h-14 w-6 touch-none place-items-center rounded-l-[10px] border border-r-0 border-line bg-card text-fg3 shadow-[0_4px_12px_rgba(0,0,0,0.35)] transition-transform duration-300 ease-[var(--ease-out)] md:hidden ${sideCollapsed ? "" : "translate-x-full rounded-l-none rounded-r-[10px] border-r border-l-0"}`}
+        >
+          {sideCollapsed ? (
+            <ChevronLeft size={16} strokeWidth={1.75} />
+          ) : (
+            <ChevronRight size={16} strokeWidth={1.75} />
+          )}
+        </button>
         {!sideCollapsed && (
           <div
             role="separator"
@@ -647,13 +690,15 @@ export function Table({
             aria-label="Show sidebar"
             title="Show sidebar"
             onClick={() => setSettings({ sideCollapsed: false })}
-            className="flex h-12 w-full items-center justify-center gap-2 text-[13px] text-fg2 transition-colors hover:bg-raised hover:text-fg md:h-14"
+            className="hidden h-14 w-full items-center justify-center text-fg2 transition-colors hover:bg-raised hover:text-fg md:flex"
           >
             <PanelRightOpen size={18} strokeWidth={1.5} />
-            <span className="md:hidden">Show chat</span>
           </button>
         )}
-        <div className={sideCollapsed ? "hidden" : "contents"}>
+        <div
+          className={sideCollapsed ? "contents md:hidden" : "contents"}
+          inert={sideCollapsed}
+        >
           <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4">
             <h1 className="flex-1 truncate font-medium">{campaign.name}</h1>
             {campaign.joinCode && <JoinCode code={campaign.joinCode} />}
