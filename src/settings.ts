@@ -10,6 +10,7 @@ export type Settings = {
   lowFx: boolean;
   gridStrength: number; // grid line opacity, 0.04..0.4
   showNames: boolean; // every token's name always visible
+  compactPlayers: boolean; // player pills folded into one pill (phones always are)
   reduceMotion: boolean; // no transitions or entrances; 3D dice skipped
   highContrast: boolean; // stronger lines and secondary text
   fxShow: boolean; // play spell effects (mine and others')
@@ -67,6 +68,7 @@ const DEFAULTS: Settings = {
   lowFx: false,
   gridStrength: 0.12,
   showNames: false,
+  compactPlayers: false,
   reduceMotion: false,
   highContrast: false,
   fxShow: true,

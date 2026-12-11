@@ -847,8 +847,9 @@ function PlayerPills({
   // Clicking my own name goes straight to the picker; the DM picks Colour or Kick for others.
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Phones show one summary pill; tapping it lists everyone in a column.
+  // Phones (or Settings → Compact player list) show one summary pill; tapping it lists everyone.
   const [roster, setRoster] = useState(false);
+  const { compactPlayers } = useSettings();
   useEffect(() => {
     if (!open && !roster) return;
     const close = (e: Event) => {
@@ -877,7 +878,11 @@ function PlayerPills({
   return (
     <div className="hud absolute bottom-3 left-3 flex max-w-[calc(100%-24px)] flex-col items-start gap-1">
       <ul
-        className={`flex flex-wrap gap-1 max-md:flex-col max-md:items-start ${roster ? "max-md:motion-safe:animate-[rise_160ms_var(--ease-out)]" : "max-md:hidden"}`}
+        className={`flex flex-wrap gap-1 ${
+          compactPlayers
+            ? `flex-col items-start ${roster ? "motion-safe:animate-[rise_160ms_var(--ease-out)]" : "hidden"}`
+            : `max-md:flex-col max-md:items-start ${roster ? "max-md:motion-safe:animate-[rise_160ms_var(--ease-out)]" : "max-md:hidden"}`
+        }`}
       >
         {members.map((m) => {
           const canKick = isDm && m.role !== "dm";
@@ -980,7 +985,7 @@ function PlayerPills({
       </ul>
       <button
         data-pill
-        className={`${pill} md:hidden ${roster ? "border-line-strong" : ""}`}
+        className={`${pill} ${compactPlayers ? "" : "md:hidden"} ${roster ? "border-line-strong" : ""}`}
         aria-expanded={roster}
         aria-label={`Players: ${here} of ${members.length} online`}
         onClick={() => {

@@ -235,6 +235,11 @@ export function SettingsPanel({
             label="Always show token names"
             hint="Names under every token, not only on hover"
           />
+          <Toggle
+            k="compactPlayers"
+            label="Compact player list"
+            hint="One pill with everyone's colour and how many are online; tap it for the list. Phones always use it"
+          />
         </Section>
 
         <Section id="access" title="Accessibility">
