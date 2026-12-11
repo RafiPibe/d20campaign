@@ -6,6 +6,7 @@ import {
   Folder,
   FolderPlus,
   ImageUp,
+  MapPin,
   MoreHorizontal,
   Plus,
   Trash2,
@@ -32,10 +33,14 @@ export function Characters({
   campaignId,
   isDm,
   members,
+  meId,
+  onPlace,
 }: {
   campaignId: Id<"campaigns">;
   isDm: boolean;
   members: Member[];
+  meId: Id<"users">;
+  onPlace?: (characterId: Id<"characters">) => Promise<unknown>; // drops its token mid-view
 }) {
   const characters = useQuery(api.characters.list, { campaignId });
   const create = useMutation(api.characters.create);
@@ -100,7 +105,7 @@ export function Characters({
           >
             <FolderPlus size={16} strokeWidth={1.5} />
           </Button>
-          <p className="text-[12px] text-fg3">Drag onto the map to place</p>
+          <p className="text-[12px] text-fg3">Drag onto the map to place, or open one and tap Place on map</p>
         </div>
       )}
       {!isDm && characters.length > 0 && (
@@ -132,6 +137,12 @@ export function Characters({
               members={members}
               open={open === c._id}
               onToggle={() => setOpen(open === c._id ? null : c._id)}
+              onPlace={
+                onPlace && (isDm || c.controllers.includes(meId))
+                  ? () =>
+                      void onPlace(c._id).catch((e) => setError(errorText(e)))
+                  : undefined
+              }
             />
           ));
           if (!folder) return <div key="">{rows}</div>;
@@ -186,12 +197,14 @@ function CharacterRow({
   members,
   open,
   onToggle,
+  onPlace,
 }: {
   c: Character;
   isDm: boolean;
   members: Member[];
   open: boolean;
   onToggle: () => void;
+  onPlace?: () => void;
 }) {
   const controllerNames = members
     .filter((m) => c.controllers.includes(m.userId))
@@ -236,6 +249,15 @@ function CharacterRow({
           </span>
         </span>
       </button>
+      {/* Tap alternative to dragging the row onto the map (phones can't drag it). */}
+      {open && onPlace && (
+        <div className="px-2 pt-1 pb-2">
+          <Button size="sm" onClick={onPlace}>
+            <MapPin size={14} strokeWidth={1.5} />
+            Place on map
+          </Button>
+        </div>
+      )}
       {open && isDm && <CharacterEditor c={c} members={members} />}
     </div>
   );

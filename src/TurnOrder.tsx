@@ -74,12 +74,13 @@ export function TurnOrder({
     // Outer box holds the position in screen px; the .hud zoom sits inside it.
     <div
       data-turns
-      className={`absolute z-30 ${pos ? "" : "top-3 right-14"}`}
+      // On a narrow map it starts below the selection bar, which spans the whole width.
+      className={`absolute z-30 ${pos ? "" : "top-3 right-14 @max-5xl:top-[4.5rem]"}`}
       // Clamped so a smaller window never strands it off screen.
       style={
         pos
           ? {
-              left: `clamp(0px, ${pos.x}px, calc(100% - 96px))`,
+              left: `clamp(0px, ${pos.x}px, calc(100% - 16rem * var(--hud)))`,
               top: `clamp(0px, ${pos.y}px, calc(100% - 48px))`,
             }
           : undefined
@@ -192,7 +193,7 @@ export function TurnOrder({
                       type="button"
                       aria-label={`Remove ${r.name}`}
                       onClick={() => void remove({ turnId: r._id })}
-                      className="grid size-6 place-items-center rounded-[6px] text-fg3 opacity-0 transition-opacity group-hover:opacity-100 hover:text-fg focus-visible:opacity-100"
+                      className="grid size-6 place-items-center rounded-[6px] text-fg3 opacity-0 transition-opacity group-hover:opacity-100 hover:text-fg focus-visible:opacity-100 pointer-coarse:opacity-100"
                     >
                       <X size={14} strokeWidth={1.5} />
                     </button>

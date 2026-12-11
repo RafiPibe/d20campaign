@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "convex/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ListOrdered, Radio, Redo2, Settings2, Undo2 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
@@ -113,6 +113,16 @@ export function BoardMenu({
   const addTurn = useMutation(api.turns.add);
   const turns = useQuery(api.turns.list, { campaignId });
   const ref = useRef<HTMLDivElement>(null);
+  // Near the board's right or bottom edge (a long press on a phone), open the menu inward.
+  const [shift, setShift] = useState({ x: 0, y: 0 });
+  useLayoutEffect(() => {
+    const menu = ref.current!.getBoundingClientRect();
+    const board = ref.current!.parentElement!.offsetParent!;
+    setShift({
+      x: Math.min(0, board.clientWidth - 8 - spot.left - menu.width),
+      y: Math.min(0, board.clientHeight - 8 - spot.top - menu.height),
+    });
+  }, [spot]);
   useEffect(() => {
     ref.current?.querySelector("button")?.focus();
     const close = (e: Event) => {
@@ -156,7 +166,7 @@ export function BoardMenu({
     // Position outside the .hud zoom so left/top stay in screen pixels.
     <div
       className="absolute z-40"
-      style={{ left: spot.left, top: spot.top }}
+      style={{ left: spot.left + shift.x, top: spot.top + shift.y }}
       onContextMenu={(e) => e.preventDefault()}
       onPointerDown={(e) => e.stopPropagation()} // keep clicks from reaching the board under it
     >
