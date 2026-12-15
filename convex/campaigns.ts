@@ -6,7 +6,7 @@ import {
   type MutationCtx,
 } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
-import { requireMember, requireUser } from "./access";
+import { isAdmin, requireMember, requireUser } from "./access";
 import { displayName } from "./users";
 import { internal } from "./_generated/api";
 
@@ -29,6 +29,26 @@ export const mine = query({
   args: {},
   handler: async (ctx) => {
     const userId = await requireUser(ctx);
+    if (await isAdmin(ctx, userId)) {
+      const all = await ctx.db.query("campaigns").order("desc").take(200);
+      return await Promise.all(
+        all.map(async (c) => {
+          const members = await ctx.db
+            .query("members")
+            .withIndex("by_campaignId_and_userId", (q) =>
+              q.eq("campaignId", c._id),
+            )
+            .take(50);
+          return {
+            _id: c._id,
+            name: c.name,
+            role: "dm" as const,
+            dmName: members.find((m) => m.role === "dm")?.name ?? null,
+            memberCount: members.length,
+          };
+        }),
+      );
+    }
     const memberships = await ctx.db
       .query("members")
       .withIndex("by_userId", (q) => q.eq("userId", userId))
@@ -36,7 +56,15 @@ export const mine = query({
     const rows = await Promise.all(
       memberships.map(async (m) => {
         const c = await ctx.db.get("campaigns", m.campaignId);
-        return c && { _id: c._id, name: c.name, role: m.role };
+        return (
+          c && {
+            _id: c._id,
+            name: c.name,
+            role: m.role,
+            dmName: null,
+            memberCount: null,
+          }
+        );
       }),
     );
     return rows.filter((r) => r !== null);
@@ -161,7 +189,12 @@ export const get = query({
         }),
       ),
       joinCode: me.role === "dm" ? campaign.joinCode : null,
-      me: { userId: me.userId, role: me.role, name: me.name },
+      me: {
+        userId: me.userId,
+        role: me.role,
+        name: me.name,
+        isAdmin: me.isAdmin,
+      },
       members: members.map((m) => ({
         userId: m.userId,
         name: m.name,
@@ -169,6 +202,18 @@ export const get = query({
         color: m.color,
       })),
     };
+  },
+});
+
+export const rename = mutation({
+  args: { campaignId: v.id("campaigns"), name: v.string() },
+  handler: async (ctx, { campaignId, name }) => {
+    await requireMember(ctx, campaignId, "dm");
+    const trimmed = name.trim().slice(0, 60);
+    if (!trimmed) throw new ConvexError("Name the campaign");
+    const campaign = await ctx.db.get("campaigns", campaignId);
+    if (!campaign) throw new ConvexError("This campaign is gone");
+    await ctx.db.patch("campaigns", campaignId, { name: trimmed });
   },
 });
 
@@ -277,6 +322,8 @@ export const kick = mutation({
   handler: async (ctx, { campaignId, userId }) => {
     const me = await requireMember(ctx, campaignId, "dm");
     if (userId === me.userId) throw new ConvexError("You can't kick yourself");
+    if (await isAdmin(ctx, userId))
+      throw new ConvexError("You can't kick an admin");
     const member = await ctx.db
       .query("members")
       .withIndex("by_campaignId_and_userId", (q) =>

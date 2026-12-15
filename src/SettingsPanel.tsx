@@ -432,10 +432,55 @@ export function SettingsPanel({
         </p>
 
         {campaign.isDm && (
-          <DeleteCampaign campaign={campaign} onDeleted={onDeleted} />
+          <>
+            <RenameCampaign key={campaign.name} campaign={campaign} />
+            <DeleteCampaign campaign={campaign} onDeleted={onDeleted} />
+          </>
         )}
       </div>
     </div>
+  );
+}
+
+function RenameCampaign({ campaign }: { campaign: CampaignInfo }) {
+  const rename = useMutation(api.campaigns.rename);
+  const [draft, setDraft] = useState(campaign.name);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const trimmed = draft.trim();
+  const changed = trimmed.length > 0 && trimmed !== campaign.name;
+
+  return (
+    <form
+      className="flex flex-col gap-3 border-t border-line pt-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!changed || busy) return;
+        setBusy(true);
+        setError(null);
+        rename({ campaignId: campaign.id, name: draft })
+          .catch((err) => setError(errorText(err)))
+          .finally(() => setBusy(false));
+      }}
+    >
+      <h2 className="font-medium">Campaign</h2>
+      <div className="flex items-end gap-2">
+        <div className="min-w-0 flex-1">
+          <Field label="Campaign name">
+            <input
+              value={draft}
+              maxLength={60}
+              disabled={busy}
+              onChange={(e) => setDraft(e.target.value)}
+            />
+          </Field>
+        </div>
+        <Button type="submit" size="md" disabled={!changed || busy}>
+          {busy ? "Saving" : "Save"}
+        </Button>
+      </div>
+      {error && <p className="text-[13px] text-neg">{error}</p>}
+    </form>
   );
 }
 

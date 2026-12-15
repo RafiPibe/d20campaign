@@ -1,7 +1,28 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError } from "convex/values";
+import { components } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
+
+const ADMIN_EMAILS = new Set(["faraihanrafia@gmail.com"]);
+const ADMIN_COLOR = "#d9a35b";
+
+export type Actor = {
+  campaignId: Id<"campaigns">;
+  userId: Id<"users">;
+  role: "dm" | "player";
+  name: string;
+  color: string;
+  isAdmin: boolean;
+};
+
+export async function isAdmin(ctx: QueryCtx, userId: Id<"users">) {
+  const login = await ctx.runQuery(
+    components.authUsername.public.getUsername,
+    { userId },
+  );
+  return !!login && ADMIN_EMAILS.has(login.trim().toLowerCase());
+}
 
 export async function requireUser(ctx: QueryCtx) {
   const userId = await getAuthUserId(ctx);
@@ -14,7 +35,7 @@ export async function requireMember(
   ctx: QueryCtx,
   campaignId: Id<"campaigns">,
   role?: "dm",
-) {
+): Promise<Actor> {
   const userId = await requireUser(ctx);
   const member = await ctx.db
     .query("members")
@@ -22,10 +43,32 @@ export async function requireMember(
       q.eq("campaignId", campaignId).eq("userId", userId),
     )
     .unique();
-  if (!member) throw new ConvexError("You're not in this campaign");
-  if (role && member.role !== role)
-    throw new ConvexError("Only the DM can do that");
-  return member;
+  const admin = await isAdmin(ctx, userId);
+  if (member) {
+    const effectiveRole = admin ? ("dm" as const) : member.role;
+    if (role && effectiveRole !== role)
+      throw new ConvexError("Only the DM can do that");
+    return {
+      campaignId: member.campaignId,
+      userId: member.userId,
+      role: effectiveRole,
+      name: member.name,
+      color: member.color,
+      isAdmin: admin,
+    };
+  }
+  if (!admin) throw new ConvexError("You're not in this campaign");
+  const campaign = await ctx.db.get("campaigns", campaignId);
+  if (!campaign) throw new ConvexError("This campaign is gone");
+  const user = await ctx.db.get("users", userId);
+  return {
+    campaignId,
+    userId,
+    role: "dm" as const,
+    name: user?.name ?? "Master of Masters",
+    color: ADMIN_COLOR,
+    isAdmin: true,
+  };
 }
 
 // Loads a stage and whether the caller may use it: the DM any stage, players only the

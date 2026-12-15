@@ -5,7 +5,7 @@ import {
   type MutationCtx,
   type QueryCtx,
 } from "./_generated/server";
-import { requireMember } from "./access";
+import { requireMember, type Actor } from "./access";
 import type { Doc, Id } from "./_generated/dataModel";
 import { longRest, shortRest } from "./rest";
 import type { Roll } from "./dice";
@@ -29,7 +29,7 @@ async function access(
       throw new ConvexError("That sheet is gone");
     if (me.role !== "dm" && sheet.userId !== me.userId)
       throw new ConvexError("That sheet belongs to someone else");
-    return { target: sheet.userId, sheet };
+    return { me, target: sheet.userId, sheet };
   }
   const target = userId ?? me.userId;
   if (me.role !== "dm" && target !== me.userId)
@@ -40,7 +40,7 @@ async function access(
       q.eq("campaignId", campaignId).eq("userId", target),
     )
     .unique();
-  return { target, sheet };
+  return { me, target, sheet };
 }
 
 const who = {
@@ -85,7 +85,12 @@ export const set = mutation({
     for (const [key] of entries)
       if (!/^[a-zA-Z][a-zA-Z0-9]{0,40}$/.test(key))
         throw new ConvexError("Bad field");
-    const { target, sheet } = await access(ctx, campaignId, userId, sheetId);
+    const { me, target, sheet } = await access(
+      ctx,
+      campaignId,
+      userId,
+      sheetId,
+    );
     if (sheet) {
       await ctx.db.patch("sheets", sheet._id, {
         data: merge(sheet.data, values),
@@ -98,7 +103,8 @@ export const set = mutation({
         q.eq("campaignId", campaignId).eq("userId", target!),
       )
       .unique();
-    if (!owner) throw new ConvexError("That player isn't in this campaign");
+    if (!owner && target !== me.userId)
+      throw new ConvexError("That player isn't in this campaign");
     return await ctx.db.insert("sheets", {
       campaignId,
       userId: target,
@@ -131,7 +137,7 @@ export const createNpc = mutation({
 // An NPC sheet's rest is seen only by the DM.
 export async function applyRest(
   ctx: MutationCtx,
-  me: Doc<"members">,
+  me: Actor,
   sheet: Doc<"sheets"> | null,
   kind: "short" | "long",
   dice: number | undefined, // short rest: hit dice to spend; none = one if any are left

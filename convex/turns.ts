@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
-import { requireMember } from "./access";
+import { requireMember, type Actor } from "./access";
 import { turnOrder } from "./turnOrder";
 import { roll } from "./dice";
 import { sheetRolls } from "./sheetRolls";
@@ -127,7 +127,7 @@ async function linkedSheet(ctx: MutationCtx, token: Doc<"tokens"> | null) {
 // Rolls initiative and posts it in chat: 1d20 + the sheet's modifier, or a plain 1d20.
 async function rollInitiative(
   ctx: MutationCtx,
-  me: Doc<"members">,
+  me: Actor,
   name: string,
   data: Doc<"sheets">["data"] | null,
   hidden: boolean, // a GM-layer token's roll stays with the DM
