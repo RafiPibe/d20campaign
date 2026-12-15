@@ -10,7 +10,7 @@ import {
   withAdvantage,
   type Roll,
 } from "./dice";
-import { matchRecipient } from "./whisper";
+import { canSeeMessage, matchRecipient } from "./whisper";
 import { sheetRolls } from "./sheetRolls";
 import { applyRest } from "./sheets";
 
@@ -25,13 +25,7 @@ export const list = query({
       .take(150);
     // Whispers and hidden rolls are filtered here, on the server, never in the UI.
     return recent
-      .filter((m) =>
-        m.toUserId
-          ? m.userId === me.userId || m.toUserId === me.userId
-          : m.selfOnly
-            ? m.userId === me.userId
-            : !m.toDm || me.role === "dm" || m.userId === me.userId,
-      )
+      .filter((m) => canSeeMessage(m, me))
       .map((m) =>
         // A player's GM roll: they learn that they rolled, never the number.
         m.gmOnly && me.role !== "dm"
@@ -48,7 +42,7 @@ export const list = query({
 
 // Chat commands:
 //   /r 1d20+5   roll for everyone          /gr 1d20   GM roll, only the DM sees the result
-//   /sr 1d20    secret roll, only you see it   /hpr fighter+2   HP roll with that class's hit die
+//   /sr 1d20    secret roll, only you and the DM see it   /hpr fighter+2   HP roll with that class's hit die
 //   /asr     ability score: 4d6, lowest die dropped
 //   /shortrest 2   spend 2 hit dice on my sheet   /longrest   full HP, hit dice and slots back
 //   /w Name text   whisper to that player (only you two see it)   /w text   whisper to the DM
@@ -179,7 +173,7 @@ export const send = mutation({
           ...(c === "gr" || c === "gmroll"
             ? { toDm: true, gmOnly: true }
             : c === "sr"
-              ? { toDm: false, selfOnly: true }
+              ? { toDm: true, selfOnly: true }
               : { toDm: false }),
         });
       return { damage };

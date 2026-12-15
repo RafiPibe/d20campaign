@@ -9,7 +9,7 @@ const COUNTS = [1, 2, 3, 4, 5, 6];
 const MODES = {
   all: { label: "All", cmd: "/r", hint: "Everyone sees the roll" },
   gm: { label: "GM", cmd: "/gr", hint: "Only the DM sees the result" },
-  secret: { label: "Secret", cmd: "/sr", hint: "Only you see the roll" },
+  secret: { label: "Secret", cmd: "/sr", hint: "Only you and the DM can see this roll" },
 } as const;
 
 // One click rolls N dice; the result still lands in the chat on the right.
