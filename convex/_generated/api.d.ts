@@ -9,6 +9,7 @@
  */
 
 import type * as access from "../access.js";
+import type * as admin from "../admin.js";
 import type * as auth from "../auth.js";
 import type * as campaigns from "../campaigns.js";
 import type * as characters from "../characters.js";
@@ -43,6 +44,7 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   access: typeof access;
+  admin: typeof admin;
   auth: typeof auth;
   campaigns: typeof campaigns;
   characters: typeof characters;
