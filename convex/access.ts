@@ -1,10 +1,9 @@
 import { getAuthUserId } from "@convex-dev/auth/server";
 import { ConvexError } from "convex/values";
-import { components } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import type { QueryCtx } from "./_generated/server";
+import { env, type QueryCtx } from "./_generated/server";
+import { isAdminId } from "./admin";
 
-const ADMIN_EMAILS = new Set(["faraihanrafia@gmail.com"]);
 const ADMIN_COLOR = "#d9a35b";
 
 export type Actor = {
@@ -16,12 +15,8 @@ export type Actor = {
   isAdmin: boolean;
 };
 
-export async function isAdmin(ctx: QueryCtx, userId: Id<"users">) {
-  const login = await ctx.runQuery(
-    components.authUsername.public.getUsername,
-    { userId },
-  );
-  return !!login && ADMIN_EMAILS.has(login.trim().toLowerCase());
+export function isAdmin(userId: Id<"users">) {
+  return isAdminId(userId, env.ADMIN_USER_IDS);
 }
 
 export async function requireUser(ctx: QueryCtx) {
@@ -43,7 +38,7 @@ export async function requireMember(
       q.eq("campaignId", campaignId).eq("userId", userId),
     )
     .unique();
-  const admin = await isAdmin(ctx, userId);
+  const admin = isAdmin(userId);
   if (member) {
     const effectiveRole = admin ? ("dm" as const) : member.role;
     if (role && effectiveRole !== role)

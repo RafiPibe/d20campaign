@@ -1,5 +1,10 @@
 import { ConvexError, v } from "convex/values";
-import { internalMutation, mutation, query } from "./_generated/server";
+import {
+  internalMutation,
+  internalQuery,
+  mutation,
+  query,
+} from "./_generated/server";
 import { components } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
@@ -39,8 +44,34 @@ export const me = query({
     return {
       name,
       needsName: !name || name.includes("@"),
-      isAdmin: await isAdmin(ctx, userId),
+      isAdmin: isAdmin(userId),
     };
+  },
+});
+
+// Operator helper (internal only): resolve a login email to its immutable userId
+// so admin access can be configured via `npx convex env set ADMIN_USER_IDS <userId>`.
+export const findByEmail = internalQuery({
+  args: { email: v.string() },
+  returns: v.union(
+    v.object({
+      userId: v.id("users"),
+      name: v.union(v.string(), v.null()),
+    }),
+    v.null(),
+  ),
+  handler: async (ctx, { email }) => {
+    const login = email.trim().toLowerCase();
+    const rawId = await ctx.runQuery(
+      components.authUsername.public.getUserIdByUsername,
+      { username: login },
+    );
+    if (!rawId) return null;
+    const userId = ctx.db.normalizeId("users", rawId);
+    if (!userId) return null;
+    const user = await ctx.db.get("users", userId);
+    if (!user) return null;
+    return { userId, name: user.name ?? null };
   },
 });
 
@@ -75,6 +106,11 @@ export const deleteAccount = internalMutation({
       },
     );
     if (!userId) throw new ConvexError(`No login for ${login}`);
+    const id = userId as Id<"users">;
+    if (isAdmin(id))
+      throw new ConvexError(
+        "Remove this user from ADMIN_USER_IDS before deleting their account",
+      );
     const sessions = await ctx.runQuery(components.auth.public.listSessions, {
       userId,
     });
@@ -84,7 +120,6 @@ export const deleteAccount = internalMutation({
     await ctx.runMutation(components.authUsername.public.deleteUsername, {
       userId,
     });
-    const id = userId as Id<"users">;
     // shortcut: campaigns they DM keep running without a DM; fine while there are few users
     const memberships = await ctx.db
       .query("members")

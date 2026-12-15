@@ -6,6 +6,7 @@ import {
   useQuery,
 } from "convex/react";
 import { useAuthActions } from "@convex-dev/auth/react";
+import type { FunctionReturnType } from "convex/server";
 import { DEFAULT_MIN_PASSWORD_LENGTH } from "@convex-dev/auth/methods/username-password";
 import {
   type SignInWithUsernamePasswordResult,
@@ -20,6 +21,7 @@ import {
   ChevronRight,
   Crown,
   FileDown,
+  KeyRound,
   LogOut,
   PanelRightClose,
   Pencil,
@@ -311,7 +313,6 @@ type UserError = Extract<
 function authError(e: UserError): string {
   switch (e.error) {
     case "USER_NOT_FOUND":
-      return "No account with that email";
     case "INVALID_CREDENTIALS":
       return "Wrong email or password";
     case "RATE_LIMITED":
@@ -343,6 +344,33 @@ function authError(e: UserError): string {
   }
 }
 
+type PasswordChangeError = Extract<
+  FunctionReturnType<typeof api.auth.changePassword>,
+  { success: false }
+>["userError"];
+
+function passwordChangeError(e: PasswordChangeError): string {
+  switch (e.error) {
+    case "NOT_LOGGED_IN":
+      return "Sign in again to change your password";
+    case "INVALID_CREDENTIALS":
+      return "Current password is incorrect";
+    case "RATE_LIMITED":
+      return `Too many attempts, try again in ${Math.ceil(e.retryAfterMs / 1000)}s`;
+    case "PASSWORD_TOO_SHORT":
+      return `New password needs at least ${e.minimumLength} characters`;
+    case "PASSWORD_TOO_LONG":
+      return `New password can be at most ${e.maximumLength} characters`;
+    case "PASSWORD_HAS_SURROUNDING_WHITESPACE":
+      return "New password can't start or end with a space";
+    case "PASSWORD_TOO_COMMON":
+      return "That password is too common";
+    default:
+      e satisfies never;
+      return "Something went wrong, try again";
+  }
+}
+
 function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
   const me = useQuery(api.users.me);
   const campaigns = useQuery(api.campaigns.mine);
@@ -350,6 +378,7 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
   const join = useMutation(api.campaigns.join);
   const rename = useMutation(api.campaigns.rename);
   const remove = useMutation(api.campaigns.remove);
+  const changePassword = useMutation(api.auth.changePassword);
   const { signOut } = useAuthActions();
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
@@ -367,6 +396,15 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
     typed: string;
     busy: boolean;
     error: string | null;
+  } | null>(null);
+  const [changingPassword, setChangingPassword] = useState<{
+    current: string;
+    next: string;
+    confirm: string;
+    signOutOthers: boolean;
+    busy: boolean;
+    error: string | null;
+    done: boolean;
   } | null>(null);
   const [browse, setBrowse] = useState<"spells" | "items" | "pointbuy" | null>(
     null,
@@ -386,10 +424,29 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
       <main className="mx-auto w-full max-w-180 px-4 pt-6 pb-16 sm:px-8">
         <header className="flex h-12 items-center justify-between">
           <Logo />
-          <Button onClick={() => void signOut()}>
-            <LogOut size={16} strokeWidth={1.5} />
-            Sign out
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              variant="ghost"
+              onClick={() =>
+                setChangingPassword({
+                  current: "",
+                  next: "",
+                  confirm: "",
+                  signOutOthers: true,
+                  busy: false,
+                  error: null,
+                  done: false,
+                })
+              }
+            >
+              <KeyRound size={16} strokeWidth={1.5} />
+              Password
+            </Button>
+            <Button onClick={() => void signOut()}>
+              <LogOut size={16} strokeWidth={1.5} />
+              Sign out
+            </Button>
+          </div>
         </header>
 
         <div className="mt-16 flex flex-wrap items-baseline gap-3">
@@ -766,6 +823,179 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
                 </Button>
               </div>
             </form>
+          </Dialog>
+        )}
+        {changingPassword && (
+          <Dialog
+            label="Change password"
+            onClose={() => !changingPassword.busy && setChangingPassword(null)}
+          >
+            {changingPassword.done ? (
+              <div className="flex flex-col gap-3">
+                <h2 className="font-medium">Password updated</h2>
+                <p className="text-[13px] text-fg2">
+                  Password updated.
+                  {changingPassword.signOutOthers
+                    ? " All other devices have been signed out."
+                    : ""}
+                </p>
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    variant="primary"
+                    size="sm"
+                    onClick={() => setChangingPassword(null)}
+                  >
+                    Done
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <form
+                className="flex flex-col gap-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (changingPassword.busy) return;
+                  const { current, next, confirm, signOutOthers } =
+                    changingPassword;
+                  if (next !== confirm) {
+                    setChangingPassword(
+                      (s) => s && { ...s, error: "New passwords don't match" },
+                    );
+                    return;
+                  }
+                  if (next === current) {
+                    setChangingPassword(
+                      (s) =>
+                        s && {
+                          ...s,
+                          error: "Pick a different new password",
+                        },
+                    );
+                    return;
+                  }
+                  setChangingPassword(
+                    (s) => s && { ...s, busy: true, error: null },
+                  );
+                  void changePassword({
+                    currentPassword: current,
+                    newPassword: next,
+                    signOutOtherSessions: signOutOthers,
+                  }).then(
+                    (res) => {
+                      if (res.success) {
+                        setChangingPassword(
+                          (s) => s && { ...s, busy: false, done: true },
+                        );
+                      } else {
+                        setChangingPassword(
+                          (s) =>
+                            s && {
+                              ...s,
+                              busy: false,
+                              error: passwordChangeError(res.userError),
+                            },
+                        );
+                      }
+                    },
+                    (err) =>
+                      setChangingPassword(
+                        (s) =>
+                          s && { ...s, busy: false, error: errorText(err) },
+                      ),
+                  );
+                }}
+              >
+                <h2 className="font-medium">Change password</h2>
+                <Field label="Current password">
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    value={changingPassword.current}
+                    disabled={changingPassword.busy}
+                    autoFocus
+                    required
+                    onChange={(e) =>
+                      setChangingPassword(
+                        (s) => s && { ...s, current: e.target.value },
+                      )
+                    }
+                  />
+                </Field>
+                <Field label="New password">
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={DEFAULT_MIN_PASSWORD_LENGTH}
+                    value={changingPassword.next}
+                    disabled={changingPassword.busy}
+                    required
+                    onChange={(e) =>
+                      setChangingPassword(
+                        (s) => s && { ...s, next: e.target.value },
+                      )
+                    }
+                  />
+                </Field>
+                <Field label="Confirm new password">
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={changingPassword.confirm}
+                    disabled={changingPassword.busy}
+                    required
+                    onChange={(e) =>
+                      setChangingPassword(
+                        (s) => s && { ...s, confirm: e.target.value },
+                      )
+                    }
+                  />
+                </Field>
+                <label className="flex cursor-pointer items-center gap-2.5 text-[13px] text-fg2">
+                  <input
+                    type="checkbox"
+                    className="size-4 accent-[var(--color-accent)]"
+                    checked={changingPassword.signOutOthers}
+                    disabled={changingPassword.busy}
+                    onChange={(e) =>
+                      setChangingPassword(
+                        (s) => s && { ...s, signOutOthers: e.target.checked },
+                      )
+                    }
+                  />
+                  Sign out all other devices
+                </label>
+                {changingPassword.error && (
+                  <p className="text-[13px] text-neg" role="alert">
+                    {changingPassword.error}
+                  </p>
+                )}
+                <div className="flex justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={changingPassword.busy}
+                    onClick={() => setChangingPassword(null)}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    disabled={
+                      changingPassword.busy ||
+                      !changingPassword.current ||
+                      !changingPassword.next ||
+                      !changingPassword.confirm
+                    }
+                  >
+                    {changingPassword.busy ? "Updating" : "Update password"}
+                  </Button>
+                </div>
+              </form>
+            )}
           </Dialog>
         )}
       </main>

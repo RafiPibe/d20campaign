@@ -29,7 +29,7 @@ export const mine = query({
   args: {},
   handler: async (ctx) => {
     const userId = await requireUser(ctx);
-    if (await isAdmin(ctx, userId)) {
+    if (isAdmin(userId)) {
       const all = await ctx.db.query("campaigns").order("desc").take(200);
       return await Promise.all(
         all.map(async (c) => {
@@ -322,7 +322,7 @@ export const kick = mutation({
   handler: async (ctx, { campaignId, userId }) => {
     const me = await requireMember(ctx, campaignId, "dm");
     if (userId === me.userId) throw new ConvexError("You can't kick yourself");
-    if (await isAdmin(ctx, userId))
+    if (isAdmin(userId))
       throw new ConvexError("You can't kick an admin");
     const member = await ctx.db
       .query("members")
