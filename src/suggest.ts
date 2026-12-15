@@ -12,7 +12,7 @@ const COMMANDS: (Suggestion & { dm?: boolean })[] = [
     hint: "GM roll, only the DM sees it",
     dm: true,
   },
-  { value: "/sr ", label: "/sr", hint: "secret roll, only you see it" },
+  { value: "/sr ", label: "/sr", hint: "secret roll, only you and the DM see it" },
   { value: "/hpr ", label: "/hpr", hint: "roll hit points for a class" },
   {
     value: "/asr",

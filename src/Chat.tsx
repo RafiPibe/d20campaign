@@ -154,7 +154,7 @@ export function Chat({
                 roll{" "}
               </>
             )}
-            <Kbd tip="Secret roll: only you see it">/sr</Kbd> secret{" "}
+            <Kbd tip="Secret roll: only you and the DM see it">/sr</Kbd> secret{" "}
             <Kbd tip={HP_TIP}>/hpr class</Kbd> HP <Kbd tip={AS_TIP}>/asr</Kbd>{" "}
             ability{" "}
             <Kbd tip="Whisper to a player, or to the DM with no name">
@@ -324,7 +324,7 @@ function Message({ m, grouped }: { m: Doc<"messages">; grouped: boolean }) {
               {m.toUserId
                 ? `to ${m.toName}`
                 : m.selfOnly
-                  ? "only you"
+                  ? "secret roll"
                   : m.gmOnly
                     ? "GM roll"
                     : "to DM"}

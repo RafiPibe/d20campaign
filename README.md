@@ -70,7 +70,7 @@ With **Linger** on, an effect stays on the map until someone removes it. Lingeri
 | --- | --- |
 | `/r 1d20+5 stealth` | Rolls for everyone |
 | `/gr 2d6` | GM roll: only the DM sees the result |
-| `/sr 1d20` | Secret roll: only you see it |
+| `/sr 1d20` | Secret roll: only you and the DM see it |
 | `/w Name text` | Whispers to that player. Without a matching name, it goes to the DM |
 | `/clearchat` | DM only: deletes the campaign's whole chat history |
 
