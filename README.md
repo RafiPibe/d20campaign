@@ -20,7 +20,7 @@ Live at [d20campaign.vercel.app](https://d20campaign.vercel.app).
 - Scenes are organised in nested folders, and the DM moves the players between them.
 - Each scene has its own size, grid lines and grid snap.
 - The DM drops pictures onto the board from the desktop, the Images library or other websites. Pictures are compressed in the browser before upload.
-- Map images can be locked, cropped and resized.
+- Map images can be locked, cropped, resized and switched between the map and token layers.
 - Fog of war on the GM layer. New scenes start fogged.
 - Refreshing keeps your map position, zoom and (for the DM) the scene you were on.
 

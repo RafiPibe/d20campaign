@@ -77,6 +77,7 @@ export const create = mutation({
       name: name.trim().slice(0, 40) || "New character",
       folder: folder?.trim().slice(0, 40) || undefined,
       frame: frame ?? "bronze",
+      nameGmOnly: true,
       controllers: [],
     });
   },

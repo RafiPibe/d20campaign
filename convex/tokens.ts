@@ -252,6 +252,21 @@ export const rotate = mutation({
   },
 });
 
+export const flip = mutation({
+  args: {
+    tokenId: v.id("tokens"),
+    axis: v.union(v.literal("x"), v.literal("y")),
+  },
+  handler: async (ctx, { tokenId, axis }) => {
+    const { token, me } = await loadOwned(ctx, tokenId);
+    const rec = recorder(ctx);
+    await rec.touch("tokens", tokenId);
+    const field = axis === "x" ? "flipX" : "flipY";
+    await ctx.db.patch("tokens", tokenId, { [field]: !token[field] });
+    await rec.commit(token.campaignId, me);
+  },
+});
+
 // Status markers (conditions, colour dots). Toggled server side so quick clicks never undo each other.
 export const toggleMarker = mutation({
   args: { tokenId: v.id("tokens"), marker: v.string() },

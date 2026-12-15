@@ -61,6 +61,8 @@ export function TokenDisc({
   size,
   fontSize,
   rotation = 0,
+  flipX = false,
+  flipY = false,
   selected = false,
   className = "",
 }: {
@@ -71,6 +73,8 @@ export function TokenDisc({
   size?: number;
   fontSize?: number;
   rotation?: number;
+  flipX?: boolean;
+  flipY?: boolean;
   selected?: boolean;
   className?: string;
 }) {
@@ -81,6 +85,25 @@ export function TokenDisc({
     size !== undefined && !className.includes("size-full")
       ? { width: size, height: size }
       : {};
+  const flip =
+    flipX || flipY
+      ? `scale(${flipX ? -1 : 1}, ${flipY ? -1 : 1})`
+      : undefined;
+  const face = imageUrl ? (
+    <img
+      src={imageUrl}
+      alt=""
+      draggable={false}
+      className="size-full rounded-full object-cover select-none"
+      style={flip ? { transform: flip } : undefined}
+    />
+  ) : flip ? (
+    <span className="inline-block" style={{ transform: flip }}>
+      {label}
+    </span>
+  ) : (
+    label
+  );
 
   if (!frame) {
     return (
@@ -93,16 +116,7 @@ export function TokenDisc({
           rotate: `${rotation}deg`,
         }}
       >
-        {imageUrl ? (
-          <img
-            src={imageUrl}
-            alt=""
-            draggable={false}
-            className="size-full rounded-full object-cover select-none"
-          />
-        ) : (
-          label
-        )}
+        {face}
       </div>
     );
   }
@@ -130,16 +144,7 @@ export function TokenDisc({
           fontSize,
         }}
       >
-        {imageUrl ? (
-          <img
-            src={imageUrl}
-            alt=""
-            draggable={false}
-            className="size-full rounded-full object-cover select-none"
-          />
-        ) : (
-          label
-        )}
+        {face}
       </div>
       {detailed && (
         <svg

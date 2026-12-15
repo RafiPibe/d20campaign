@@ -124,6 +124,8 @@ export default defineSchema({
     hidden: v.boolean(),
     size: v.optional(v.number()), // width/height in grid squares, default 1; only the DM changes it
     rotation: v.optional(v.number()), // degrees, 0..359; whoever controls the token can turn it
+    flipX: v.optional(v.boolean()), // mirrored horizontally; whoever controls the token can flip it
+    flipY: v.optional(v.boolean()), // mirrored vertically; whoever controls the token can flip it
     characterId: v.optional(v.id("characters")), // dropped from the character list: picture, name, controllers come from it
     markers: v.optional(v.array(v.string())), // status markers: condition ids (src/markers.ts) and colour ids
   })
@@ -137,12 +139,12 @@ export default defineSchema({
     imageId: v.optional(v.id("_storage")),
     frame: v.optional(tokenFrameValidator),
     showName: v.optional(v.boolean()), // name label always visible under its tokens
-    nameGmOnly: v.optional(v.boolean()), // name label only for the DM
+    nameGmOnly: v.optional(v.boolean()), // name label only for the DM (default true for new characters)
     bars: v.optional(v.array(barValidator)),
     sheetId: v.optional(v.id("sheets")), // linked sheet: the red (HP) bar reads and writes its HP
     controllers: v.array(v.id("users")),
   }).index("by_campaignId", ["campaignId"]),
-  // Map layer: pictures the DM places, moves and resizes. Position and size in board pixels.
+  // Pictures the DM places, moves and resizes (map layer by default, or token layer). Position and size in board pixels.
   images: defineTable({
     campaignId: v.id("campaigns"),
     stageId: v.optional(v.id("stages")), // optional only until old rows are migrated
@@ -152,6 +154,7 @@ export default defineSchema({
     w: v.number(),
     h: v.number(),
     locked: v.optional(v.boolean()), // can't be moved or resized until unlocked
+    layer: v.optional(v.union(v.literal("map"), v.literal("tokens"))), // unset = map layer; "tokens" = above grid, below tokens
     crop: v.optional(
       v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() }),
     ), // visible part, fractions 0..1
