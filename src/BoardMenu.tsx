@@ -1,6 +1,14 @@
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ListOrdered, Radio, Redo2, Settings2, Undo2 } from "lucide-react";
+import {
+  FlipHorizontal2,
+  FlipVertical2,
+  ListOrdered,
+  Radio,
+  Redo2,
+  Settings2,
+  Undo2,
+} from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Doc, Id } from "../convex/_generated/dataModel";
 
@@ -111,6 +119,20 @@ export function BoardMenu({
   const undo = useMutation(api.history.undo);
   const redo = useMutation(api.history.redo);
   const addTurn = useMutation(api.turns.add);
+  const flip = useMutation(api.tokens.flip).withOptimisticUpdate(
+    (store, { tokenId, axis }) => {
+      const list = store.getQuery(api.tokens.list, { stageId });
+      if (!list) return;
+      const field = axis === "x" ? "flipX" : "flipY";
+      store.setQuery(
+        api.tokens.list,
+        { stageId },
+        list.map((t) =>
+          t._id === tokenId ? { ...t, [field]: !t[field] } : t,
+        ),
+      );
+    },
+  );
   const turns = useQuery(api.turns.list, { campaignId });
   const ref = useRef<HTMLDivElement>(null);
   // Near the board's right or bottom edge (a long press on a phone), open the menu inward.
@@ -190,6 +212,12 @@ export function BoardMenu({
             {/* Players join once the DM has started the turn order. */}
             {item("Add turn", ListOrdered, isDm || !!turns, () =>
               addTurn({ tokenId: spot.tokenId! }),
+            )}
+            {item("Flip horizontal", FlipHorizontal2, true, () =>
+              flip({ tokenId: spot.tokenId!, axis: "x" }),
+            )}
+            {item("Flip vertical", FlipVertical2, true, () =>
+              flip({ tokenId: spot.tokenId!, axis: "y" }),
             )}
             {onCharacterSettings &&
               item("Character settings", Settings2, true, onCharacterSettings)}

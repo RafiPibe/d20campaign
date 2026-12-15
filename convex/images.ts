@@ -114,6 +114,20 @@ export const setLocked = mutation({
   },
 });
 
+export const setLayer = mutation({
+  args: {
+    imageId: v.id("images"),
+    layer: v.union(v.literal("map"), v.literal("tokens")),
+  },
+  handler: async (ctx, { imageId, layer }) => {
+    const image = await loadForDm(ctx, imageId);
+    const rec = recorder(ctx);
+    await rec.touch("images", imageId);
+    await ctx.db.patch("images", imageId, { layer });
+    await rec.commit(image.campaignId, image.me);
+  },
+});
+
 export const remove = mutation({
   args: { imageId: v.id("images") },
   handler: async (ctx, { imageId }) => {

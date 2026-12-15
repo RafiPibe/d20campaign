@@ -1361,6 +1361,8 @@ export function Board({
   };
   const imageDown = (e: React.PointerEvent, i: Img) => {
     if (e.button !== 0 || space.current || tool !== "select") return; // let the board pan or measure
+    setFxSel([]);
+    if (selected?.kind !== "image" || selected.id !== i._id) setCropping(false);
     setSelected({ kind: "image", id: i._id });
     imageDrag(e, i, (dx, dy, snap) => {
       const raw = { ...boxOf(i), x: i.x + dx, y: i.y + dy };
@@ -1400,6 +1402,8 @@ export function Board({
     const now = e.timeStamp;
     if (lastPress.current?.id === id && now - lastPress.current.at < 400) {
       e.stopPropagation();
+      setFxSel([]);
+      setCropping(false);
       setSelected({ kind: "image", id });
       lastPress.current = null;
     } else lastPress.current = { id, at: now };
@@ -1656,21 +1660,25 @@ export function Board({
           const live = preview?.id === i._id ? preview : null;
           const b = live?.box ?? i;
           const c = live?.crop ?? i.crop ?? FULL;
-          const isSel = selected?.kind === "image" && selected.id === i._id;
-          const mapLayer = isDm && layer === "map";
-          const editable = mapLayer && !i.locked;
-          // Locked images let drags pan the map; double-click selects them to unlock.
+          const imgLayer = i.layer ?? "map";
+          const isSel =
+            imgLayer === layer &&
+            selected?.kind === "image" &&
+            selected.id === i._id;
+          const onImgLayer = isDm && layer === imgLayer && tool === "select";
+          const editable = onImgLayer && !i.locked;
+          // Locked images pass drags through (pan on map, marquee on tokens); double-click selects them to unlock.
           return (
             <div
               key={i._id}
               onPointerDown={
                 editable
                   ? (e) => imageDown(e, i)
-                  : mapLayer
+                  : onImgLayer
                     ? (e) => lockedDown(e, i._id)
                     : undefined
               }
-              className={`absolute ${editable ? "cursor-move" : mapLayer ? "" : "pointer-events-none"} ${isSel ? "outline-2 outline-accent" : ""}`}
+              className={`absolute ${imgLayer === "tokens" ? "z-[7]" : ""} ${editable ? "cursor-move" : onImgLayer ? "" : "pointer-events-none"} ${isSel ? "outline-2 outline-accent" : ""}`}
               style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
             >
               <div className="absolute inset-0 overflow-hidden">
@@ -1881,6 +1889,8 @@ export function Board({
                 size={px}
                 fontSize={px * 0.3}
                 rotation={turn?.id === t._id ? turn.deg : (t.rotation ?? 0)}
+                flipX={t.flipX}
+                flipY={t.flipY}
                 selected={isSel}
                 className="size-full"
               />
@@ -2217,7 +2227,9 @@ export function Board({
         })()}
       {selected?.kind === "image" && isDm && images && (
         <ImageActions
-          image={images.find((i) => i._id === selected.id)}
+          image={images.find(
+            (i) => i._id === selected.id && (i.layer ?? "map") === layer,
+          )}
           cropping={cropping}
           setCropping={setCropping}
           onSnapTopLeft={() => {

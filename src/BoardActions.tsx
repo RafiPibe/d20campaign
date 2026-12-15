@@ -1,6 +1,8 @@
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
   Eye,
   EyeOff,
   Minus,
@@ -29,7 +31,9 @@ export function ImageActions({
   onSnapTopLeft,
   onDone,
 }: {
-  image: { _id: Id<"images">; locked?: boolean } | undefined;
+  image:
+    | { _id: Id<"images">; locked?: boolean; layer?: "map" | "tokens" }
+    | undefined;
   cropping: boolean;
   setCropping: (on: boolean) => void;
   onSnapTopLeft: () => void;
@@ -37,8 +41,10 @@ export function ImageActions({
 }) {
   const remove = useMutation(api.images.remove);
   const setLocked = useMutation(api.images.setLocked);
+  const setLayer = useMutation(api.images.setLayer);
   const { imageSnap } = useSettings();
   if (!image) return null;
+  const onTokenLayer = image.layer === "tokens";
   return (
     <div className="pointer-events-none absolute inset-x-0 top-3 z-40 flex justify-center">
       <div
@@ -104,6 +110,30 @@ export function ImageActions({
             </Button>
           </>
         )}
+        <Button
+          variant="ghost"
+          size="sm"
+          title={
+            onTokenLayer
+              ? "Move image back to the map layer (below the grid)"
+              : "Move image to the token layer (above the grid, below tokens)"
+          }
+          onClick={() => {
+            setCropping(false);
+            void setLayer({
+              imageId: image._id,
+              layer: onTokenLayer ? "map" : "tokens",
+            });
+            onDone();
+          }}
+        >
+          {onTokenLayer ? (
+            <ArrowDownToLine size={16} strokeWidth={1.5} />
+          ) : (
+            <ArrowUpFromLine size={16} strokeWidth={1.5} />
+          )}
+          {onTokenLayer ? "Switch to map layer" : "Switch to upper layer"}
+        </Button>
         <Button
           variant="danger"
           size="sm"
