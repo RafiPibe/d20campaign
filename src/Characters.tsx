@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "convex/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   ChevronDown,
@@ -14,7 +14,9 @@ import {
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
-import { compressImage } from "./compress";
+import { cropImage } from "./compress";
+import { TokenCropModal } from "./TokenCropModal";
+import type { CropRect } from "./tokenCrop";
 import { BAR_COLORS } from "./color";
 import { errorText } from "./errors";
 import { TokenDisc, TokenFramePicker } from "./TokenFrame";
@@ -299,12 +301,65 @@ function CharacterEditor({ c, members }: { c: Character; members: Member[] }) {
   const [name, setName] = useState(c.name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cropping, setCropping] = useState<{ file: File; url: string } | null>(
+    null,
+  );
+  const cropUrl = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      if (cropUrl.current) URL.revokeObjectURL(cropUrl.current);
+    },
+    [],
+  );
+  const closeCrop = () => {
+    if (cropUrl.current) URL.revokeObjectURL(cropUrl.current);
+    cropUrl.current = null;
+    setCropping(null);
+    setError(null);
+  };
+  const openCrop = (file: File) => {
+    if (cropUrl.current) URL.revokeObjectURL(cropUrl.current);
+    const url = URL.createObjectURL(file);
+    cropUrl.current = url;
+    setError(null);
+    setCropping({ file, url });
+  };
+  const confirmCrop = (rect: CropRect) => {
+    if (!cropping || busy) return;
+    setBusy(true);
+    setError(null);
+    (async () => {
+      // Token art is small on the grid; 512 px is plenty and stays light.
+      const { blob } = await cropImage(cropping.file, rect, 512);
+      const res = await fetch(await getUrl({ campaignId: c.campaignId }), {
+        method: "POST",
+        headers: { "Content-Type": blob.type },
+        body: blob,
+      });
+      if (!res.ok) throw new Error("Upload failed");
+      const { storageId } = await res.json();
+      await setImage({ characterId: c._id, storageId });
+      closeCrop();
+    })()
+      .catch((err) => setError(errorText(err)))
+      .finally(() => setBusy(false));
+  };
   const save = (patch: Parameters<typeof update>[0]) =>
     void update(patch).catch((e) => setError(errorText(e)));
   const players = members.filter((m) => m.role === "player");
 
   return (
     <div className="flex flex-col gap-3 px-2 pt-1 pb-3">
+      {cropping && (
+        <TokenCropModal
+          key={cropping.url}
+          url={cropping.url}
+          busy={busy}
+          error={error}
+          onCancel={closeCrop}
+          onConfirm={confirmCrop}
+        />
+      )}
       <div className="flex items-center gap-3">
         <Avatar c={c} size={56} />
         <label
@@ -319,26 +374,7 @@ function CharacterEditor({ c, members }: { c: Character; members: Member[] }) {
             onChange={(e) => {
               const file = e.target.files?.[0];
               e.target.value = "";
-              if (!file) return;
-              setBusy(true);
-              setError(null);
-              (async () => {
-                // Token art is small on the grid; 512 px is plenty and stays light.
-                const { blob } = await compressImage(file, 512);
-                const res = await fetch(
-                  await getUrl({ campaignId: c.campaignId }),
-                  {
-                    method: "POST",
-                    headers: { "Content-Type": blob.type },
-                    body: blob,
-                  },
-                );
-                if (!res.ok) throw new Error("Upload failed");
-                const { storageId } = await res.json();
-                await setImage({ characterId: c._id, storageId });
-              })()
-                .catch((err) => setError(errorText(err)))
-                .finally(() => setBusy(false));
+              if (file) openCrop(file);
             }}
           />
         </label>
