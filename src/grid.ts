@@ -38,6 +38,7 @@ export function zoomAt(
 
 export type Box = { x: number; y: number; w: number; h: number };
 export type Token = Doc<"tokens"> & {
+  layer: Layer;
   controllers: Id<"users">[];
   frame?: TokenFrame;
   imageUrl: string | null;

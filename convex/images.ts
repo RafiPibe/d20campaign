@@ -4,6 +4,7 @@ import type { Id } from "./_generated/dataModel";
 import { requireMember, requireStage, stageAccess } from "./access";
 import { dropFileIfUnused } from "./library";
 import { recorder } from "./history";
+import { layerValidator } from "./schema";
 
 const MAX_IMAGES = 50;
 const LIMIT = 100_000; // board pixels; keeps x/y/w/h sane
@@ -17,8 +18,10 @@ export const list = query({
       .query("images")
       .withIndex("by_stageId", (q) => q.eq("stageId", stageId))
       .take(MAX_IMAGES);
+    const visible =
+      a.me.role === "dm" ? images : images.filter((i) => i.layer !== "gm");
     return await Promise.all(
-      images.map(async (i) => ({
+      visible.map(async (i) => ({
         ...i,
         url: await ctx.storage.getUrl(i.storageId),
       })),
@@ -117,7 +120,7 @@ export const setLocked = mutation({
 export const setLayer = mutation({
   args: {
     imageId: v.id("images"),
-    layer: v.union(v.literal("map"), v.literal("tokens")),
+    layer: layerValidator,
   },
   handler: async (ctx, { imageId, layer }) => {
     const image = await loadForDm(ctx, imageId);

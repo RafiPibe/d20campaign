@@ -139,11 +139,14 @@ export const get = query({
       playerStageId: campaign.playerStageId ?? null,
       stages: await Promise.all(
         stages.map(async (s) => {
-          // Thumbnail for the stage browser: the stage's first map picture.
-          const first = await ctx.db
-            .query("images")
-            .withIndex("by_stageId", (q) => q.eq("stageId", s._id))
-            .first();
+          // Thumbnail for the stage browser: the stage's first map picture (DM only).
+          const first =
+            me.role === "dm"
+              ? await ctx.db
+                  .query("images")
+                  .withIndex("by_stageId", (q) => q.eq("stageId", s._id))
+                  .first()
+              : null;
           return {
             _id: s._id,
             name: s.name,

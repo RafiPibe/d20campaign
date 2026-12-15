@@ -81,7 +81,8 @@ export const add = mutation({
       const controls =
         token.ownerId === me.userId ||
         !!character?.controllers.includes(me.userId);
-      if (token.hidden || !controls) throw new ConvexError("Not your token");
+      if (token.hidden || token.layer === "map" || !controls)
+        throw new ConvexError("Not your token");
       if (!campaign.turnsOpen)
         throw new ConvexError("The DM hasn't started the turn order");
     }
@@ -193,7 +194,8 @@ export const rollAll = mutation({
         .withIndex("by_stageId", (q) => q.eq("stageId", campaign.playerStageId))
         .take(500);
       for (const t of onStage) {
-        if (t.hidden || rows.some((r) => r.tokenId === t._id)) continue;
+        if (t.hidden || t.layer === "map" || rows.some((r) => r.tokenId === t._id))
+          continue;
         const c = t.characterId
           ? await ctx.db.get("characters", t.characterId)
           : null;

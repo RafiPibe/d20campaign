@@ -53,6 +53,12 @@ export const tokenFrameValidator = v.union(
   v.literal("bronze"),
 );
 
+export const layerValidator = v.union(
+  v.literal("map"),
+  v.literal("gm"),
+  v.literal("tokens"),
+);
+
 export default defineSchema({
   users: defineTable({ name: v.optional(v.string()) }), // public display name
   campaigns: defineTable({
@@ -122,6 +128,7 @@ export default defineSchema({
     y: v.number(),
     ownerId: v.optional(v.id("users")),
     hidden: v.boolean(),
+    layer: v.optional(layerValidator), // unset = derived from hidden ("gm" if hidden, else "tokens")
     size: v.optional(v.number()), // width/height in grid squares, default 1; only the DM changes it
     rotation: v.optional(v.number()), // degrees, 0..359; whoever controls the token can turn it
     flipX: v.optional(v.boolean()), // mirrored horizontally; whoever controls the token can flip it
@@ -144,7 +151,7 @@ export default defineSchema({
     sheetId: v.optional(v.id("sheets")), // linked sheet: the red (HP) bar reads and writes its HP
     controllers: v.array(v.id("users")),
   }).index("by_campaignId", ["campaignId"]),
-  // Pictures the DM places, moves and resizes (map layer by default, or token layer). Position and size in board pixels.
+  // Pictures the DM places, moves and resizes (map layer by default, GM layer, or token layer). Position and size in board pixels.
   images: defineTable({
     campaignId: v.id("campaigns"),
     stageId: v.optional(v.id("stages")), // optional only until old rows are migrated
@@ -154,7 +161,7 @@ export default defineSchema({
     w: v.number(),
     h: v.number(),
     locked: v.optional(v.boolean()), // can't be moved or resized until unlocked
-    layer: v.optional(v.union(v.literal("map"), v.literal("tokens"))), // unset = map layer; "tokens" = above grid, below tokens
+    layer: v.optional(layerValidator), // unset = map layer; "gm" = DM only; "tokens" = above grid, below tokens
     crop: v.optional(
       v.object({ x: v.number(), y: v.number(), w: v.number(), h: v.number() }),
     ), // visible part, fractions 0..1

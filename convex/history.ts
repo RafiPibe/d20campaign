@@ -126,8 +126,17 @@ async function apply(
   for (const c of list) {
     const target = c[side] as Snapshot;
     const current = (await db(ctx).get(c.table, c.id)) as Snapshot;
-    // Players never touch GM-layer things, even through undo.
-    if (!byDm && (current?.hidden || target?.hidden)) continue;
+    // Players never touch GM-layer or map-layer things, even through undo.
+    if (
+      !byDm &&
+      (current?.hidden ||
+        target?.hidden ||
+        current?.layer === "gm" ||
+        target?.layer === "gm" ||
+        current?.layer === "map" ||
+        target?.layer === "map")
+    )
+      continue;
     if (!target) {
       if (current) await db(ctx).delete(c.table, c.id);
     } else if (current) {

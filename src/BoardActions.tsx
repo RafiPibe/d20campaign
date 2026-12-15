@@ -1,12 +1,10 @@
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import {
-  ArrowDownToLine,
-  ArrowUpFromLine,
-  Eye,
-  EyeOff,
+  Map as MapIcon,
   Minus,
   Plus,
+  Shield,
   Trash2,
   Lock,
   LockOpen,
@@ -14,6 +12,7 @@ import {
   Settings2,
   CornerUpLeft,
   Magnet,
+  Users,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
 import type { Id } from "../convex/_generated/dataModel";
@@ -22,7 +21,55 @@ import { errorText } from "./errors";
 import { CharacterSheet } from "./Characters";
 import { BAR_COLORS } from "./color";
 import { setSettings, useSettings } from "./settings";
-import { type Campaign, type Token } from "./grid";
+import { type Campaign, type Layer, type Token } from "./grid";
+
+const LAYERS: readonly [Layer, string, typeof Users, string][] = [
+  ["tokens", "Token", Users, "Move to token layer (what players see)"],
+  ["gm", "GM", Shield, "Move to GM layer (only you can see)"],
+  ["map", "Map", MapIcon, "Move to map layer (below the grid)"],
+];
+
+function LayerPicker({
+  value,
+  allowMap = true,
+  onChange,
+}: {
+  value: Layer;
+  allowMap?: boolean;
+  onChange: (next: Layer) => void;
+}) {
+  const options = allowMap ? LAYERS : LAYERS.filter(([id]) => id !== "map");
+  return (
+    <div
+      className="flex items-center gap-0.5 rounded-[8px] border border-line bg-deep p-0.5"
+      role="radiogroup"
+      aria-label="Move to layer"
+    >
+      {options.map(([id, label, Icon, hint]) => {
+        const active = value === id;
+        return (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            disabled={active}
+            title={hint}
+            onClick={() => onChange(id)}
+            className={`flex h-7 items-center gap-1.5 rounded-[6px] px-2 text-[12px] font-medium transition-colors ${active ? "bg-raised text-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]" : "text-fg3 hover:text-fg"}`}
+          >
+            <Icon
+              size={14}
+              strokeWidth={1.5}
+              className={active ? "text-accent" : ""}
+            />
+            {label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 export function ImageActions({
   image,
@@ -31,9 +78,7 @@ export function ImageActions({
   onSnapTopLeft,
   onDone,
 }: {
-  image:
-    | { _id: Id<"images">; locked?: boolean; layer?: "map" | "tokens" }
-    | undefined;
+  image: { _id: Id<"images">; locked?: boolean; layer?: Layer } | undefined;
   cropping: boolean;
   setCropping: (on: boolean) => void;
   onSnapTopLeft: () => void;
@@ -44,7 +89,6 @@ export function ImageActions({
   const setLayer = useMutation(api.images.setLayer);
   const { imageSnap } = useSettings();
   if (!image) return null;
-  const onTokenLayer = image.layer === "tokens";
   return (
     <div className="pointer-events-none absolute inset-x-0 top-3 z-40 flex justify-center">
       <div
@@ -110,30 +154,14 @@ export function ImageActions({
             </Button>
           </>
         )}
-        <Button
-          variant="ghost"
-          size="sm"
-          title={
-            onTokenLayer
-              ? "Move image back to the map layer (below the grid)"
-              : "Move image to the token layer (above the grid, below tokens)"
-          }
-          onClick={() => {
+        <LayerPicker
+          value={image.layer ?? "map"}
+          onChange={(next) => {
             setCropping(false);
-            void setLayer({
-              imageId: image._id,
-              layer: onTokenLayer ? "map" : "tokens",
-            });
+            void setLayer({ imageId: image._id, layer: next });
             onDone();
           }}
-        >
-          {onTokenLayer ? (
-            <ArrowDownToLine size={16} strokeWidth={1.5} />
-          ) : (
-            <ArrowUpFromLine size={16} strokeWidth={1.5} />
-          )}
-          {onTokenLayer ? "Switch to map layer" : "Switch to upper layer"}
-        </Button>
+        />
         <Button
           variant="danger"
           size="sm"
@@ -153,14 +181,14 @@ export function ImageActions({
 export function GroupActions({
   tokens,
   drawingIds,
-  onGm,
+  layer,
   isDm,
   barIds,
   onDone,
 }: {
   tokens: Token[];
   drawingIds: Id<"drawings">[];
-  onGm: boolean;
+  layer: Layer;
   isDm: boolean;
   barIds: Id<"tokens">[][];
   onDone: () => void;
@@ -168,10 +196,8 @@ export function GroupActions({
   const remove = useMutation(api.tokens.remove);
   const removeDrawing = useMutation(api.drawings.remove);
   const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
-  const setHidden = useMutation(api.tokens.setHidden);
+  const setTokenLayer = useMutation(api.tokens.setLayer);
   const setDrawingsHidden = useMutation(api.drawings.setHidden);
-  // Everything in one selection shares a layer (selection never crosses layers).
-  const allHidden = tokens.length ? tokens.every((t) => t.hidden) : !!onGm;
   return (
     <div className="pointer-events-none absolute inset-x-0 top-3 z-40 flex justify-center">
       <div
@@ -192,24 +218,17 @@ export function GroupActions({
             ids.length > 0 && <BarInput key={i} bar={i} tokenIds={ids} />,
         )}
         {isDm && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
+          <LayerPicker
+            value={layer}
+            allowMap={tokens.length > 0}
+            onChange={(next) => {
               for (const t of tokens)
-                void setHidden({ tokenId: t._id, hidden: !allHidden });
-              if (drawingIds.length)
-                void setDrawingsHidden({ drawingIds, hidden: !allHidden });
+                void setTokenLayer({ tokenId: t._id, layer: next });
+              if (drawingIds.length && next !== "map")
+                void setDrawingsHidden({ drawingIds, hidden: next === "gm" });
               onDone();
             }}
-          >
-            {allHidden ? (
-              <Eye size={16} strokeWidth={1.5} />
-            ) : (
-              <EyeOff size={16} strokeWidth={1.5} />
-            )}
-            {allHidden ? "Move to token layer" : "Move to GM layer"}
-          </Button>
+          />
         )}
         <Button
           variant="danger"
@@ -309,7 +328,7 @@ export function TokenActions({
   );
   const character = characters?.find((c) => c._id === token?.characterId);
   const [sheet, setSheet] = useState(false);
-  const setHidden = useMutation(api.tokens.setHidden);
+  const setLayer = useMutation(api.tokens.setLayer);
   const remove = useMutation(api.tokens.remove);
   const resize = useMutation(api.tokens.resize);
   if (
@@ -364,21 +383,13 @@ export function TokenActions({
           </div>
         )}
         {isDm && (
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              void setHidden({ tokenId: token._id, hidden: !token.hidden });
+          <LayerPicker
+            value={token.layer}
+            onChange={(next) => {
+              void setLayer({ tokenId: token._id, layer: next });
               onDone();
             }}
-          >
-            {token.hidden ? (
-              <Eye size={16} strokeWidth={1.5} />
-            ) : (
-              <EyeOff size={16} strokeWidth={1.5} />
-            )}
-            {token.hidden ? "Move to token layer" : "Move to GM layer"}
-          </Button>
+          />
         )}
         {character && (
           <Button variant="ghost" size="sm" onClick={() => setSheet(true)}>
