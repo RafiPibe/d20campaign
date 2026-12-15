@@ -492,9 +492,14 @@ export function Table({
                     "gm",
                     "GM",
                     Shield,
-                    "GM layer: tokens and drawings only you can see",
+                    "GM layer: tokens, images and drawings only you can see",
                   ],
-                  ["map", "Map", MapIcon, "Images: move, resize, lock, crop"],
+                  [
+                    "map",
+                    "Map",
+                    MapIcon,
+                    "Map layer: images and map-layer tokens (below the grid)",
+                  ],
                 ] as const
               ).map(([id, label, Icon, hint]) => (
                 <button

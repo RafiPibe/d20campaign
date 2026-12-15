@@ -445,8 +445,7 @@ export function Board({
   const { gridLines: grid, gridSnap } = stage;
   const isDm = campaign.me.role === "dm";
   // Only things on the active layer respond to clicks; the rest are scenery.
-  const onLayer = (hidden: boolean | undefined) =>
-    layer === "gm" ? !!hidden : layer === "tokens" ? !hidden : false;
+  const onLayer = (itemLayer: Layer) => layer === itemLayer;
   const meId = campaign.me.userId;
   const removeToken = useMutation(api.tokens.remove);
   const toggleMarker = useMutation(api.tokens.toggleMarker);
@@ -667,7 +666,7 @@ export function Board({
           const sz = (tk.size ?? 1) * CELL;
           return (
             canControl(tk) &&
-            onLayer(tk.hidden) &&
+            onLayer(tk.layer) &&
             tk.x * CELL < r &&
             tk.x * CELL + sz > l &&
             tk.y * CELL < b &&
@@ -683,7 +682,7 @@ export function Board({
               : bounds(d.points, d.width);
           return (
             canDeleteDrawing(d) &&
-            onLayer(d.hidden) &&
+            onLayer(d.hidden ? "gm" : "tokens") &&
             bx.l < r &&
             bx.r > l &&
             bx.t < b &&
@@ -953,7 +952,7 @@ export function Board({
     const hit = [...(tokens ?? [])].reverse().find((t) => {
       const sz = (t.size ?? 1) * CELL;
       return (
-        onLayer(t.hidden) &&
+        onLayer(t.layer) &&
         b.x >= t.x * CELL &&
         b.x < t.x * CELL + sz &&
         b.y >= t.y * CELL &&
@@ -1144,7 +1143,7 @@ export function Board({
       e.button !== 0 ||
       space.current ||
       tool !== "select" ||
-      !onLayer(t.hidden)
+      !onLayer(t.layer)
     )
       return; // let the board pan or measure
     e.stopPropagation();
@@ -1517,7 +1516,7 @@ export function Board({
           strokeLinecap="round"
           strokeLinejoin="round"
         />
-        {mineToDelete && tool === "select" && onLayer(d.hidden) && (
+        {mineToDelete && tool === "select" && onLayer(d.hidden ? "gm" : "tokens") && (
           <path
             d={path}
             fill={d.fill ? "transparent" : "none"}
@@ -1568,7 +1567,7 @@ export function Board({
           />
         )}
         <TextShape t={t} x={x} y={y} />
-        {canDeleteDrawing(d) && tool === "select" && onLayer(d.hidden) && (
+        {canDeleteDrawing(d) && tool === "select" && onLayer(d.hidden ? "gm" : "tokens") && (
           <rect
             x={box.l}
             y={box.t}
@@ -1660,12 +1659,12 @@ export function Board({
           const live = preview?.id === i._id ? preview : null;
           const b = live?.box ?? i;
           const c = live?.crop ?? i.crop ?? FULL;
-          const imgLayer = i.layer ?? "map";
+          const imgLayer: Layer = i.layer ?? "map";
           const isSel =
             imgLayer === layer &&
             selected?.kind === "image" &&
             selected.id === i._id;
-          const onImgLayer = isDm && layer === imgLayer && tool === "select";
+          const onImgLayer = isDm && onLayer(imgLayer) && tool === "select";
           const editable = onImgLayer && !i.locked;
           // Locked images pass drags through (pan on map, marquee on tokens); double-click selects them to unlock.
           return (
@@ -1678,7 +1677,7 @@ export function Board({
                     ? (e) => lockedDown(e, i._id)
                     : undefined
               }
-              className={`absolute ${imgLayer === "tokens" ? "z-[7]" : ""} ${editable ? "cursor-move" : onImgLayer ? "" : "pointer-events-none"} ${isSel ? "outline-2 outline-accent" : ""}`}
+              className={`absolute ${imgLayer === "tokens" ? "z-[7]" : imgLayer === "gm" ? "z-[4] opacity-50" : ""} ${editable ? "cursor-move" : onImgLayer ? "" : "pointer-events-none"} ${isSel ? "outline-2 outline-accent" : ""}`}
               style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
             >
               <div className="absolute inset-0 overflow-hidden">
@@ -1719,7 +1718,7 @@ export function Board({
           );
         })}
         <div
-          className={`pointer-events-none absolute inset-0 ${grid ? "" : "hidden"}`}
+          className={`pointer-events-none absolute inset-0 z-[2] ${grid ? "" : "hidden"}`}
           style={{
             backgroundImage:
               "linear-gradient(to right, var(--grid-line) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px)",
@@ -1870,7 +1869,7 @@ export function Board({
               key={t._id}
               data-frame={t.frame}
               onPointerDown={(e) => tokenDown(e, t)}
-              className={`group absolute grid place-items-center p-1 ${onLayer(t.hidden) ? "" : "pointer-events-none"} ${mine ? "cursor-move" : "cursor-default"} ${d ? "z-20" : isSel ? "z-[15]" : t.hidden ? "z-[5]" : "z-10"}`}
+              className={`group absolute grid place-items-center p-1 ${onLayer(t.layer) ? "" : "pointer-events-none"} ${mine ? "cursor-move" : "cursor-default"} ${d ? "z-20" : isSel ? "z-[15]" : t.layer === "gm" ? "z-[5]" : t.layer === "map" ? "z-[1]" : "z-10"}`}
               style={{
                 width: px,
                 height: px,
@@ -1878,7 +1877,7 @@ export function Board({
                 transition: d
                   ? "none"
                   : "transform 200ms var(--ease-out), width 200ms var(--ease-out), height 200ms var(--ease-out)",
-                opacity: t.hidden ? 0.5 : 1,
+                opacity: t.layer === "gm" ? 0.5 : 1,
               }}
             >
               <TokenDisc
@@ -2154,7 +2153,9 @@ export function Board({
       </div>
       {selectedIds.length === 1 && !selectedDrawings.length && tokens && (
         <TokenActions
-          token={tokens.find((t) => t._id === selectedIds[0])}
+          token={tokens.find(
+            (t) => t._id === selectedIds[0] && t.layer === layer,
+          )}
           isDm={isDm}
           meId={meId}
           campaign={campaign}
@@ -2165,10 +2166,13 @@ export function Board({
       {selectedIds.length + selectedDrawings.length > 1 && tokens && (
         <GroupActions
           tokens={tokens.filter(
-            (t) => selectedIds.includes(t._id) && canControl(t),
+            (t) =>
+              selectedIds.includes(t._id) &&
+              canControl(t) &&
+              t.layer === layer,
           )}
           drawingIds={selectedDrawings}
-          onGm={layer === "gm"}
+          layer={layer}
           isDm={isDm}
           barIds={barIds}
           onDone={() => setSelected(null)}

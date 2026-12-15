@@ -20,7 +20,7 @@ Live at [d20campaign.vercel.app](https://d20campaign.vercel.app).
 - Scenes are organised in nested folders, and the DM moves the players between them.
 - Each scene has its own size, grid lines and grid snap.
 - The DM drops pictures onto the board from the desktop, the Images library or other websites. Pictures are compressed in the browser before upload.
-- Map images can be locked, cropped, resized and switched between the map and token layers.
+- Map images can be locked, cropped, resized and moved between the map, GM and token layers.
 - Fog of war on the GM layer. New scenes start fogged.
 - Refreshing keeps your map position, zoom and (for the DM) the scene you were on.
 
@@ -30,7 +30,7 @@ Live at [d20campaign.vercel.app](https://d20campaign.vercel.app).
 - Token bars show value / max, and each bar can be visible to everyone or GM-only.
 - Damage and healing: select one or more tokens, type `12` or `-12` (damage) or `+5` (heal) in the top bar and press Enter. Every bar in use gets its own field; the red bar (bar 3) is HP and has Half, which rounds damage down for a made save. Bars stay between 0 and max.
 - Character sheets: the Sheet tab in the right sidebar holds a 5e (2024) sheet with Main, Spells, Gear and Story pages. Each player sees and edits only their own; the DM picks any player's sheet. Modifiers, saves, skills, initiative and spell DC are worked out from the scores, and clicking a bonus rolls it in chat.
-- Nameplates can be always shown or GM-only. The DM can hide tokens on the GM layer.
+- Nameplates can be always shown or GM-only. The DM can move tokens between the token, GM and map layers.
 - Status markers: select a token and open the round button for 5e conditions, buff/debuff icons, colour dots and a big red X.
 
 ![Status marker picker](docs/screenshots/02-markers.png)

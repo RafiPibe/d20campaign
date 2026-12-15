@@ -4,6 +4,12 @@ import { requireMember, requireStage, stageAccess } from "./access";
 import { recorder } from "./history";
 import { forViewer } from "./characters";
 import { hpOf, linkedBars, writeHp } from "./sheets";
+import { layerValidator } from "./schema";
+
+const tokenLayer = (t: {
+  hidden: boolean;
+  layer?: "map" | "gm" | "tokens";
+}) => t.layer ?? (t.hidden ? ("gm" as const) : ("tokens" as const));
 
 export const list = query({
   args: { stageId: v.id("stages") },
@@ -16,7 +22,10 @@ export const list = query({
       .withIndex("by_stageId", (q) => q.eq("stageId", stageId))
       .take(500);
     // Hidden tokens never leave the server for players.
-    const visible = me.role === "dm" ? tokens : tokens.filter((t) => !t.hidden);
+    const visible =
+      me.role === "dm"
+        ? tokens
+        : tokens.filter((t) => tokenLayer(t) !== "gm");
     // Character tokens take their live name, picture and controllers from the character.
     return await Promise.all(
       visible.map(async (t) => {
@@ -26,6 +35,7 @@ export const list = query({
         );
         return {
           ...t,
+          layer: tokenLayer(t),
           name: c?.name ?? t.name,
           controllers: c?.controllers ?? [],
           frame: c ? (c.frame ?? ("bronze" as const)) : undefined,
@@ -69,7 +79,9 @@ export const add = mutation({
           .query("tokens")
           .withIndex("by_stageId", (q) => q.eq("stageId", args.stageId))
           .take(500)
-      ).find((t) => t.characterId === character._id && !t.hidden);
+      ).find(
+        (t) => t.characterId === character._id && tokenLayer(t) === "tokens",
+      );
       if (existing) {
         const rec = recorder(ctx);
         await rec.touch("tokens", existing._id);
@@ -107,6 +119,7 @@ export const add = mutation({
       character?.name ??
       (args.name.trim().slice(0, 40) || owner?.name || "Token");
     const hidden = me.role === "dm" && !!args.hidden;
+    const layer = hidden ? ("gm" as const) : ("tokens" as const);
     // Step right until the square is free, so new tokens never hide each other.
     // Check only the target layer so hidden GM tokens don't push visible tokens aside.
     const taken = new Set(
@@ -116,7 +129,7 @@ export const add = mutation({
           .withIndex("by_stageId", (q) => q.eq("stageId", args.stageId))
           .take(500)
       )
-        .filter((t) => t.hidden === hidden)
+        .filter((t) => tokenLayer(t) === layer)
         .map((t) => `${t.x},${t.y}`),
     );
     let x = Math.max(0, Math.round(args.x));
@@ -131,6 +144,7 @@ export const add = mutation({
       y,
       ownerId,
       hidden,
+      layer,
       ...(character && { characterId: character._id }),
     });
     const rec = recorder(ctx);
@@ -157,7 +171,7 @@ async function loadOwned(
     : null;
   const controls =
     token.ownerId === me.userId || !!character?.controllers.includes(me.userId);
-  if (me.role !== "dm" && (token.hidden || !controls))
+  if (me.role !== "dm" && (tokenLayer(token) !== "tokens" || !controls))
     throw new ConvexError("Not your token");
   return { token, me };
 }
@@ -185,7 +199,24 @@ export const setHidden = mutation({
     const { token, me } = await loadOwned(ctx, tokenId, true);
     const rec = recorder(ctx);
     await rec.touch("tokens", tokenId);
-    await ctx.db.patch("tokens", tokenId, { hidden });
+    await ctx.db.patch("tokens", tokenId, {
+      hidden,
+      layer: hidden ? "gm" : "tokens",
+    });
+    await rec.commit(token.campaignId, me);
+  },
+});
+
+export const setLayer = mutation({
+  args: { tokenId: v.id("tokens"), layer: layerValidator },
+  handler: async (ctx, { tokenId, layer }) => {
+    const { token, me } = await loadOwned(ctx, tokenId, true);
+    const rec = recorder(ctx);
+    await rec.touch("tokens", tokenId);
+    await ctx.db.patch("tokens", tokenId, {
+      layer,
+      hidden: layer === "gm",
+    });
     await rec.commit(token.campaignId, me);
   },
 });
