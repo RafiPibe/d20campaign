@@ -4,6 +4,7 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import {
   ChevronDown,
   Coffee,
+  FileUp,
   Minus,
   Moon,
   Pencil,
@@ -86,6 +87,46 @@ export function Sheet({
   const send = useMutation(api.messages.send);
   const [error, setError] = useState<string | null>(null);
   const fail = (e: unknown) => setError(errorText(e));
+  const whose = npc
+    ? `the sheet ${npc.name || "Unnamed NPC"}`
+    : isDm
+      ? `${players.find((p) => p.userId === pick)?.name}'s sheet`
+      : "your sheet";
+  const [importing, setImporting] = useState(false);
+  // A filled copy of the PDF from Tools replaces the whole sheet.
+  const importPdf = async (file: File) => {
+    setError(null);
+    setImporting(true);
+    try {
+      const { readPdf, toSheet } = await import("./pdfSheet");
+      const values = toSheet(await readPdf(await file.arrayBuffer()));
+      if (!Object.keys(values).length)
+        return setError(
+          "Nothing to import. Use a filled copy of the character sheet from Tools on the home page",
+        );
+      if (
+        !confirm(`Replace ${whose} with the PDF? Everything on it now is wiped`)
+      )
+        return;
+      // New fields first, then the old ones cleared, 40 to a save (the server's limit).
+      const entries = [
+        ...Object.entries(values),
+        ...Object.keys(data ?? {})
+          .filter((k) => !(k in values))
+          .map((k) => [k, ""] as const),
+      ];
+      for (let i = 0; i < entries.length; i += 40)
+        await save({
+          campaignId,
+          ...who,
+          values: Object.fromEntries(entries.slice(i, i + 40)),
+        });
+    } catch (e) {
+      fail(e);
+    } finally {
+      setImporting(false);
+    }
+  };
   const newNpc = () => {
     setError(null);
     void createNpc({ campaignId, name: "New NPC" }).then(setPicked, fail);
@@ -141,14 +182,27 @@ export function Sheet({
           ) : (
             <span className="flex-1 px-1 text-[13px] text-fg2">My sheet</span>
           )}
+          <label
+            title="Import a filled PDF character sheet"
+            className={`grid size-8 shrink-0 place-items-center rounded-[8px] text-fg2 focus-within:outline focus-within:outline-accent hover:bg-raised hover:text-fg ${!data || importing ? "pointer-events-none opacity-50" : "cursor-pointer"}`}
+          >
+            <FileUp size={16} strokeWidth={1.5} />
+            <input
+              type="file"
+              accept="application/pdf"
+              aria-label="Import PDF sheet"
+              disabled={!data || importing}
+              className="sr-only"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) void importPdf(file);
+              }}
+            />
+          </label>
           <button
             disabled={!data || (!npc && !Object.keys(data).length)}
             onClick={() => {
-              const whose = npc
-                ? `the sheet ${npc.name || "Unnamed NPC"}`
-                : isDm
-                  ? `${players.find((p) => p.userId === pick)?.name}'s sheet`
-                  : "your sheet";
               if (!confirm(`Delete ${whose}? Everything on it is wiped`))
                 return;
               setError(null);

@@ -16,6 +16,7 @@
     "@convex-dev/presence": "^0.4.1",
     "convex": "^1.51.1",
     "lucide-react": "^1.88.0",
+    "pdf-lib": "^1.17.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

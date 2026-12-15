@@ -18,6 +18,7 @@ import {
   BookOpen,
   Calculator,
   ChevronRight,
+  FileDown,
   LogOut,
   PanelRightClose,
   Sword,
@@ -489,6 +490,23 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
             </span>
             <ChevronRight size={16} strokeWidth={1.5} className="text-fg3" />
           </button>
+          <a
+            href="/character-sheet.pdf"
+            download="5e character sheet.pdf"
+            className="flex items-center gap-3 rounded-[14px] border border-line bg-card p-5 text-left transition-colors hover:bg-raised"
+          >
+            <FileDown
+              size={18}
+              strokeWidth={1.5}
+              className="shrink-0 text-fg2"
+            />
+            <span className="flex-1">
+              <span className="block font-medium">Character sheet</span>
+              <span className="block text-[13px] text-fg3">
+                Fillable PDF. Import it into your sheet in a campaign
+              </span>
+            </span>
+          </a>
         </div>
 
         <h2 className="mt-12 font-medium">Rules reference</h2>
