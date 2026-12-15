@@ -3,7 +3,7 @@ import { internalMutation, mutation, query } from "./_generated/server";
 import { components } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
-import { requireUser } from "./access";
+import { isAdmin, requireUser } from "./access";
 
 // Convex Auth calls this on sign-up. The public name is set right after (setName),
 // so other players never see the login email.
@@ -33,9 +33,14 @@ export async function displayName(ctx: QueryCtx, userId: Id<"users">) {
 export const me = query({
   args: {},
   handler: async (ctx) => {
-    const name = await displayName(ctx, await requireUser(ctx));
+    const userId = await requireUser(ctx);
+    const name = await displayName(ctx, userId);
     // Old accounts used an email as the username; ask them for a real name.
-    return { name, needsName: !name || name.includes("@") };
+    return {
+      name,
+      needsName: !name || name.includes("@"),
+      isAdmin: await isAdmin(ctx, userId),
+    };
   },
 });
 

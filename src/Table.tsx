@@ -28,6 +28,7 @@ import {
   ListOrdered,
   ScrollText,
   BookOpen,
+  Crown,
   Package,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
@@ -706,6 +707,15 @@ export function Table({
         >
           <header className="flex h-14 shrink-0 items-center gap-3 border-b border-line px-4">
             <h1 className="flex-1 truncate font-medium">{campaign.name}</h1>
+            {campaign.me.isAdmin && (
+              <span
+                title="Master of Masters"
+                aria-label="Master of Masters"
+                className="shrink-0 text-accent"
+              >
+                <Crown size={14} strokeWidth={1.75} />
+              </span>
+            )}
             {campaign.joinCode && <JoinCode code={campaign.joinCode} />}
             <button
               aria-label="Minimise sidebar"

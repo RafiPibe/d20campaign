@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import type { Doc, Id } from "./_generated/dataModel";
-import { requireMember, requireStage, stageAccess } from "./access";
+import type { Id } from "./_generated/dataModel";
+import { requireMember, requireStage, stageAccess, type Actor } from "./access";
 import { recorder } from "./history";
 
 const MAX_DRAWINGS = 500;
@@ -147,7 +147,7 @@ export const move = mutation({
     if (!Number.isFinite(dx) || !Number.isFinite(dy))
       throw new ConvexError("Bad offset");
     const rec = recorder(ctx);
-    let who: { campaignId: Id<"campaigns">; me: Doc<"members"> } | null = null;
+    let who: { campaignId: Id<"campaigns">; me: Actor } | null = null;
     for (const id of drawingIds) {
       const d = await ctx.db.get("drawings", id);
       if (!d) continue;
@@ -170,7 +170,7 @@ export const setHidden = mutation({
   args: { drawingIds: v.array(v.id("drawings")), hidden: v.boolean() },
   handler: async (ctx, { drawingIds, hidden }) => {
     const rec = recorder(ctx);
-    let who: { campaignId: Id<"campaigns">; me: Doc<"members"> } | null = null;
+    let who: { campaignId: Id<"campaigns">; me: Actor } | null = null;
     for (const id of drawingIds.slice(0, 200)) {
       const d = await ctx.db.get("drawings", id);
       if (!d) continue;

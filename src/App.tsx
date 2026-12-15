@@ -18,10 +18,13 @@ import {
   BookOpen,
   Calculator,
   ChevronRight,
+  Crown,
   FileDown,
   LogOut,
   PanelRightClose,
+  Pencil,
   Sword,
+  Trash2,
   X,
 } from "lucide-react";
 import { api } from "../convex/_generated/api";
@@ -341,13 +344,30 @@ function authError(e: UserError): string {
 }
 
 function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
+  const me = useQuery(api.users.me);
   const campaigns = useQuery(api.campaigns.mine);
   const create = useMutation(api.campaigns.create);
   const join = useMutation(api.campaigns.join);
+  const rename = useMutation(api.campaigns.rename);
+  const remove = useMutation(api.campaigns.remove);
   const { signOut } = useAuthActions();
   const [name, setName] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<{
+    id: Id<"campaigns">;
+    name: string;
+    draft: string;
+    busy: boolean;
+    error: string | null;
+  } | null>(null);
+  const [deleting, setDeleting] = useState<{
+    id: Id<"campaigns">;
+    name: string;
+    typed: string;
+    busy: boolean;
+    error: string | null;
+  } | null>(null);
   const [browse, setBrowse] = useState<"spells" | "items" | "pointbuy" | null>(
     null,
   );
@@ -372,9 +392,20 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
           </Button>
         </header>
 
-        <h1 className="mt-16 text-[32px] leading-[1.15] font-medium">
-          Campaigns
-        </h1>
+        <div className="mt-16 flex flex-wrap items-baseline gap-3">
+          <h1 className="text-[32px] leading-[1.15] font-medium">Campaigns</h1>
+          {me?.isAdmin && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-accent/40 bg-accent/10 px-2.5 py-0.5 text-[12px] font-medium text-accent">
+              <Crown size={13} strokeWidth={1.75} />
+              Master of Masters
+            </span>
+          )}
+        </div>
+        {me?.isAdmin && (
+          <p className="mt-1.5 text-[13px] text-fg3">
+            All campaigns · full DM access
+          </p>
+        )}
 
         <section className="mt-8 overflow-hidden rounded-[14px] border border-line bg-card">
           {campaigns === undefined ? (
@@ -386,23 +417,77 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
             </p>
           ) : (
             campaigns.map((c) => (
-              <button
+              <div
                 key={c._id}
-                onClick={() => onOpen(c._id)}
-                className="flex h-14 w-full items-center gap-3 border-b border-line px-5 text-left transition-colors last:border-b-0 hover:bg-raised"
+                className="flex min-h-14 items-center gap-2 border-b border-line transition-colors last:border-b-0 hover:bg-raised"
               >
-                <span className="flex-1 truncate text-[15px] font-medium">
-                  {c.name}
-                </span>
-                <span className="text-[13px] text-fg3">
-                  {c.role === "dm" ? "Dungeon Master" : "Player"}
-                </span>
-                <ChevronRight
-                  size={16}
-                  strokeWidth={1.5}
-                  className="text-fg3"
-                />
-              </button>
+                <button
+                  onClick={() => onOpen(c._id)}
+                  className={`flex min-w-0 flex-1 items-center gap-3 py-3 pl-5 text-left ${c.role === "dm" ? "pr-2" : "pr-5"}`}
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[15px] font-medium">
+                      {c.name}
+                    </span>
+                    {me?.isAdmin && c.dmName && (
+                      <span className="block truncate text-[12px] text-fg3">
+                        DM: {c.dmName} · {c.memberCount}{" "}
+                        {c.memberCount === 1 ? "member" : "members"}
+                      </span>
+                    )}
+                  </span>
+                  <span className="shrink-0 text-[13px] text-fg3">
+                    {me?.isAdmin
+                      ? "Master of Masters"
+                      : c.role === "dm"
+                        ? "Dungeon Master"
+                        : "Player"}
+                  </span>
+                  <ChevronRight
+                    size={16}
+                    strokeWidth={1.5}
+                    className="shrink-0 text-fg3"
+                  />
+                </button>
+                {c.role === "dm" && (
+                  <div className="flex shrink-0 items-center gap-0.5 pr-3">
+                    <button
+                      type="button"
+                      aria-label={`Rename ${c.name}`}
+                      title="Rename campaign"
+                      onClick={() =>
+                        setEditing({
+                          id: c._id,
+                          name: c.name,
+                          draft: c.name,
+                          busy: false,
+                          error: null,
+                        })
+                      }
+                      className="grid size-8 place-items-center rounded-[8px] text-fg3 transition-colors hover:bg-card hover:text-fg"
+                    >
+                      <Pencil size={15} strokeWidth={1.5} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Delete ${c.name}`}
+                      title="Delete campaign"
+                      onClick={() =>
+                        setDeleting({
+                          id: c._id,
+                          name: c.name,
+                          typed: "",
+                          busy: false,
+                          error: null,
+                        })
+                      }
+                      className="grid size-8 place-items-center rounded-[8px] text-fg3 transition-colors hover:bg-neg/10 hover:text-neg"
+                    >
+                      <Trash2 size={15} strokeWidth={1.5} />
+                    </button>
+                  </div>
+                )}
+              </div>
             ))
           )}
         </section>
@@ -546,6 +631,141 @@ function Lobby({ onOpen }: { onOpen: (id: Id<"campaigns">) => void }) {
           <Dialog label="Point buy" onClose={() => setBrowse(null)}>
             <h2 className="mb-1 font-medium">Point buy</h2>
             <PointBuy />
+          </Dialog>
+        )}
+        {editing && (
+          <Dialog
+            label="Rename campaign"
+            onClose={() => !editing.busy && setEditing(null)}
+          >
+            <form
+              className="flex flex-col gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!editing.draft.trim() || editing.busy) return;
+                setEditing((s) => s && { ...s, busy: true, error: null });
+                rename({ campaignId: editing.id, name: editing.draft }).then(
+                  () => setEditing(null),
+                  (err) =>
+                    setEditing(
+                      (s) =>
+                        s && { ...s, busy: false, error: errorText(err) },
+                    ),
+                );
+              }}
+            >
+              <h2 className="font-medium">Rename campaign</h2>
+              <Field label="Campaign name">
+                <input
+                  value={editing.draft}
+                  maxLength={60}
+                  disabled={editing.busy}
+                  autoFocus
+                  onChange={(e) =>
+                    setEditing((s) => s && { ...s, draft: e.target.value })
+                  }
+                />
+              </Field>
+              {editing.error && (
+                <p className="text-[13px] text-neg">{editing.error}</p>
+              )}
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={editing.busy}
+                  onClick={() => setEditing(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  disabled={
+                    editing.busy ||
+                    !editing.draft.trim() ||
+                    editing.draft.trim() === editing.name
+                  }
+                >
+                  {editing.busy ? "Saving" : "Save"}
+                </Button>
+              </div>
+            </form>
+          </Dialog>
+        )}
+        {deleting && (
+          <Dialog
+            label="Delete campaign"
+            onClose={() => !deleting.busy && setDeleting(null)}
+          >
+            <form
+              className="flex flex-col gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (
+                  deleting.typed.trim() !== deleting.name ||
+                  deleting.busy
+                )
+                  return;
+                setDeleting((s) => s && { ...s, busy: true, error: null });
+                remove({
+                  campaignId: deleting.id,
+                  confirmName: deleting.typed,
+                }).then(
+                  () => setDeleting(null),
+                  (err) =>
+                    setDeleting(
+                      (s) =>
+                        s && { ...s, busy: false, error: errorText(err) },
+                    ),
+                );
+              }}
+            >
+              <h2 className="font-medium">Delete campaign</h2>
+              <p className="text-[13px] text-fg2">
+                This deletes{" "}
+                <span className="font-medium text-fg">{deleting.name}</span> for
+                everyone: the map, images, tokens, characters and the whole
+                chat. Players lose access. It can&apos;t be undone.
+              </p>
+              <Field label={`Type "${deleting.name}" to confirm`}>
+                <input
+                  value={deleting.typed}
+                  disabled={deleting.busy}
+                  autoComplete="off"
+                  autoFocus
+                  onChange={(e) =>
+                    setDeleting((s) => s && { ...s, typed: e.target.value })
+                  }
+                />
+              </Field>
+              {deleting.error && (
+                <p className="text-[13px] text-neg">{deleting.error}</p>
+              )}
+              <div className="flex justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={deleting.busy}
+                  onClick={() => setDeleting(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={
+                    deleting.typed.trim() !== deleting.name || deleting.busy
+                  }
+                  className="bg-neg text-white hover:opacity-90"
+                >
+                  {deleting.busy ? "Deleting" : "Delete forever"}
+                </Button>
+              </div>
+            </form>
           </Dialog>
         )}
       </main>

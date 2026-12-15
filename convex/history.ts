@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx } from "./_generated/server";
-import { requireMember } from "./access";
+import { requireMember, type Actor } from "./access";
 
 type Table = "tokens" | "drawings" | "images" | "fog";
 type Snapshot = Record<string, unknown> | null;
@@ -35,7 +35,7 @@ export function recorder(ctx: MutationCtx) {
     created(table: Table, id: string) {
       if (!seen.has(id)) seen.set(id, { table, id, before: null });
     },
-    async commit(campaignId: Id<"campaigns">, me: Doc<"members">) {
+    async commit(campaignId: Id<"campaigns">, me: Actor) {
       const changes = [];
       for (const c of seen.values()) {
         const after = strip(await db(ctx).get(c.table, c.id));
